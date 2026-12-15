@@ -1,0 +1,125 @@
+name: Build and Release Enigma2 Packages (IPK & DEB)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: 'Release tag (e.g. v1.2.0)'
+        required: true
+        default: 'v1.2.0'
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Determine version and package metadata
+        id: meta
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ github.event.inputs.tag_name }}"
+          else
+            TAG="${GITHUB_REF#refs/tags/}"
+          fi
+          VERSION="${TAG#v}"
+          echo "tag=$TAG" >> $GITHUB_OUTPUT
+          echo "version=$VERSION" >> $GITHUB_OUTPUT
+          echo "Building mizou1984backup version $VERSION (Tag: $TAG)"
+
+      - name: Prepare package structure and build IPK & DEB
+        run: |
+          PKG_NAME="enigma2-plugin-extensions-mizou1984backup"
+          VERSION="${{ steps.meta.outputs.version }}"
+          PLUGIN_TARGET="usr/lib/enigma2/python/Plugins/Extensions/mizou1984backup"
+
+          rm -rf build_ipk build_deb dist
+          mkdir -p dist
+
+          # --- 1. بناء حزمة IPK ---
+          mkdir -p build_ipk/CONTROL
+          mkdir -p "build_ipk/${PLUGIN_TARGET}"
+          cp -r plugin/* "build_ipk/${PLUGIN_TARGET}/"
+
+          # تنظيف ملفات الكاش المؤقتة إن وجدت
+          find build_ipk -type d -name "__pycache__" -exec rm -rf {} +
+          find build_ipk -type f -name "*.pyc" -delete
+
+          cat <<EOF > build_ipk/CONTROL/control
+          Package: ${PKG_NAME}
+          Version: ${VERSION}
+          Section: misc
+          Priority: optional
+          Architecture: all
+          Maintainer: mizouh1984
+          Description: Smart Enigma2 Backup & Restore Plugin (Settings, Softcams, Tuner, Network & Plugins)
+          Source: https://github.com/mizouh1984/mizou1984backup
+          EOF
+
+          cat <<'EOF' > build_ipk/CONTROL/postinst
+          #!/bin/sh
+          chmod -R 755 /usr/lib/enigma2/python/Plugins/Extensions/mizou1984backup
+          echo "mizou1984backup installed successfully! Please restart Enigma2."
+          exit 0
+          EOF
+
+          cat <<'EOF' > build_ipk/CONTROL/postrm
+          #!/bin/sh
+          rm -rf /usr/lib/enigma2/python/Plugins/Extensions/mizou1984backup
+          exit 0
+          EOF
+
+          chmod 755 build_ipk/CONTROL/postinst build_ipk/CONTROL/postrm
+
+          # إنشاء أرشيف IPK القياسي (ar)
+          mkdir -p build_ipk_ar
+          echo "2.0" > build_ipk_ar/debian-binary
+          tar --owner=0 --group=0 -czf build_ipk_ar/control.tar.gz -C build_ipk/CONTROL .
+          tar --owner=0 --group=0 -czf build_ipk_ar/data.tar.gz -C build_ipk --exclude=CONTROL .
+          (cd build_ipk_ar && ar -r "../dist/${PKG_NAME}_${VERSION}_all.ipk" debian-binary control.tar.gz data.tar.gz)
+
+          # --- 2. بناء حزمة DEB (لأجهزة DreamOS) ---
+          mkdir -p build_deb/DEBIAN
+          mkdir -p "build_deb/${PLUGIN_TARGET}"
+          cp -r plugin/* "build_deb/${PLUGIN_TARGET}/"
+
+          find build_deb -type d -name "__pycache__" -exec rm -rf {} +
+          find build_deb -type f -name "*.pyc" -delete
+
+          cat <<EOF > build_deb/DEBIAN/control
+          Package: ${PKG_NAME}
+          Version: ${VERSION}
+          Section: misc
+          Priority: optional
+          Architecture: all
+          Maintainer: mizouh1984
+          Description: Smart Enigma2 Backup & Restore Plugin (Settings, Softcams, Tuner, Network & Plugins)
+          EOF
+
+          cp build_ipk/CONTROL/postinst build_deb/DEBIAN/postinst
+          cp build_ipk/CONTROL/postrm build_deb/DEBIAN/postrm
+          chmod 755 build_deb/DEBIAN/postinst build_deb/DEBIAN/postrm
+
+          dpkg-deb --build --root-owner-group build_deb "dist/${PKG_NAME}_${VERSION}_all.deb"
+
+          ls -lh dist/
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: "mizou1984backup ${{ steps.meta.outputs.tag }}"
+          draft: false
+          prerelease: false
+          generate_release_notes: true
+          files: |
+            dist/*.ipk
+            dist/*.deb
