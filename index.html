@@ -1,0 +1,492 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>mizou1984backup | النسخ الاحتياطي الذكي لأجهزة Enigma2</title>
+  <meta name="description" content="إضافة احترافية لأجهزة Enigma2 لعمل نسخ احتياطي ذكي واستعادة الإعدادات والمفاتيح والتونير والشبكة وتثبيت الإضافات بضغطة واحدة." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #0b0f19;
+      --surface: #111827;
+      --surface-2: #1f2937;
+      --border: rgba(255, 255, 255, 0.08);
+      --primary: #3b82f6;
+      --primary-hover: #2563eb;
+      --accent: #10b981;
+      --text: #f9fafb;
+      --muted: #9ca3af;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: 'Cairo', sans-serif;
+      background: radial-gradient(circle at top right, #172554 0%, var(--bg) 45%);
+      color: var(--text);
+      line-height: 1.7;
+      min-height: 100vh;
+    }
+
+    .container {
+      max-width: 1080px;
+      margin: 0 auto;
+      padding: 0 20px;
+    }
+
+    /* Header */
+    header {
+      padding: 22px 0;
+      border-bottom: 1px solid var(--border);
+      backdrop-filter: blur(10px);
+    }
+
+    .nav {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 1.3rem;
+      font-weight: 800;
+      color: var(--text);
+      text-decoration: none;
+    }
+
+    .badge {
+      background: rgba(59, 130, 246, 0.15);
+      color: #60a5fa;
+      border: 1px solid rgba(59, 130, 246, 0.35);
+      padding: 3px 12px;
+      border-radius: 999px;
+      font-size: 0.85rem;
+      font-weight: 700;
+      font-family: 'JetBrains Mono', monospace;
+    }
+
+    .gh-link {
+      color: var(--text);
+      text-decoration: none;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      padding: 8px 16px;
+      border-radius: 10px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      transition: 0.2s;
+    }
+
+    .gh-link:hover {
+      border-color: var(--primary);
+      background: rgba(59, 130, 246, 0.12);
+    }
+
+    /* Hero */
+    .hero {
+      text-align: center;
+      padding: 64px 0 44px;
+    }
+
+    .hero h1 {
+      font-size: clamp(2rem, 4.5vw, 3.1rem);
+      font-weight: 800;
+      margin-bottom: 16px;
+      background: linear-gradient(135deg, #ffffff 30%, #60a5fa 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .hero p {
+      max-width: 720px;
+      margin: 0 auto 28px;
+      color: var(--muted);
+      font-size: 1.12rem;
+    }
+
+    .stats-bar {
+      display: flex;
+      justify-content: center;
+      gap: 16px;
+      flex-wrap: wrap;
+      margin-bottom: 34px;
+    }
+
+    .stat-pill {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      padding: 8px 18px;
+      border-radius: 12px;
+      font-size: 0.92rem;
+      color: var(--muted);
+    }
+
+    .stat-pill strong {
+      color: var(--text);
+      font-family: 'JetBrains Mono', monospace;
+    }
+
+    .actions {
+      display: flex;
+      justify-content: center;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 13px 24px;
+      border-radius: 12px;
+      font-weight: 700;
+      font-size: 0.98rem;
+      text-decoration: none;
+      cursor: pointer;
+      border: none;
+      transition: transform 0.15s, background 0.2s;
+    }
+
+    .btn:hover {
+      transform: translateY(-2px);
+    }
+
+    .btn-primary {
+      background: var(--primary);
+      color: #fff;
+    }
+
+    .btn-primary:hover {
+      background: var(--primary-hover);
+    }
+
+    .btn-secondary {
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+
+    .btn-secondary:hover {
+      border-color: var(--accent);
+    }
+
+    /* Install Box */
+    .install-section {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 28px;
+      margin: 20px auto 52px;
+      box-shadow: 0 20px 45px rgba(0, 0, 0, 0.35);
+    }
+
+    .install-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 14px;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    .install-header h2 {
+      font-size: 1.2rem;
+      font-weight: 700;
+    }
+
+    .code-box {
+      background: #060911;
+      border: 1px solid rgba(59, 130, 246, 0.25);
+      border-radius: 12px;
+      padding: 16px 18px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 14px;
+      direction: ltr;
+      overflow-x: auto;
+    }
+
+    .code-box code {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.92rem;
+      color: #34d399;
+      white-space: nowrap;
+    }
+
+    .copy-btn {
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 7px 14px;
+      border-radius: 8px;
+      font-family: 'Cairo', sans-serif;
+      font-size: 0.85rem;
+      font-weight: 700;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: 0.2s;
+    }
+
+    .copy-btn:hover {
+      background: var(--primary);
+      border-color: var(--primary);
+    }
+
+    /* Features Grid */
+    .section-title {
+      text-align: center;
+      font-size: 1.7rem;
+      font-weight: 800;
+      margin-bottom: 28px;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+      gap: 18px;
+      margin-bottom: 56px;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 24px;
+      transition: border-color 0.2s, transform 0.2s;
+    }
+
+    .card:hover {
+      border-color: rgba(59, 130, 246, 0.45);
+      transform: translateY(-3px);
+    }
+
+    .card-icon {
+      font-size: 1.8rem;
+      margin-bottom: 10px;
+    }
+
+    .card h3 {
+      font-size: 1.12rem;
+      margin-bottom: 8px;
+      color: #fff;
+    }
+
+    .card p {
+      color: var(--muted);
+      font-size: 0.94rem;
+    }
+
+    /* Compatibility */
+    .compat-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 26px;
+      text-align: center;
+      margin-bottom: 56px;
+    }
+
+    .tags {
+      display: flex;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 16px;
+    }
+
+    .tag {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      padding: 6px 14px;
+      border-radius: 8px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      color: #e5e7eb;
+    }
+
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 26px 0;
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.9rem;
+    }
+
+    footer a {
+      color: #60a5fa;
+      text-decoration: none;
+    }
+  </style>
+</head>
+<body>
+
+  <header>
+    <div class="container nav">
+      <a href="#" class="brand">
+        <span>🛡️ mizou1984backup</span>
+        <span class="badge" id="version-badge">v1.2.0</span>
+      </a>
+      <a href="https://github.com/mizouh1984/mizou1984backup" target="_blank" rel="noopener" class="gh-link">
+        المستودع على GitHub ↗
+      </a>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero">
+      <h1>النسخ الاحتياطي الذكي لأجهزة Enigma2</h1>
+      <p>
+        إضافة متكاملة تتيح لك عمل نسخ احتياطي شامل واستعادة إعدادات الجهاز، التونير، الشبكة والواي فاي، السوفتكام والمفاتيح، قوائم القنوات، وتثبيت إضافاتك المفضلة بضغطة زر بعد تركيب أي صورة خام جديدة.
+      </p>
+
+      <div class="stats-bar">
+        <div class="stat-pill">آخر إصدار: <strong id="latest-tag">v1.2.0</strong></div>
+        <div class="stat-pill">إجمالي التحميلات: <strong id="download-count">...</strong></div>
+        <div class="stat-pill">البيئة: <strong>Python 2.7 &amp; 3.x</strong></div>
+      </div>
+
+      <div class="actions">
+        <a id="ipk-btn" href="https://github.com/mizouh1984/mizou1984backup/releases/latest" class="btn btn-primary">
+          ⬇️ تحميل حزمة IPK
+        </a>
+        <a id="deb-btn" href="https://github.com/mizouh1984/mizou1984backup/releases/latest" class="btn btn-secondary">
+          📦 تحميل حزمة DEB (DreamOS)
+        </a>
+      </div>
+    </section>
+
+    <section class="install-section">
+      <div class="install-header">
+        <h2>⚡ التثبيت السريع عبر Telnet / SSH</h2>
+        <span style="color: var(--muted); font-size: 0.88rem;">انسخ الأمر والصقه في تيرمينال الجهاز</span>
+      </div>
+      <div class="code-box">
+        <code id="install-cmd">wget -qO- https://raw.githubusercontent.com/mizouh1984/mizou1984backup/main/install.sh | sh</code>
+        <button class="copy-btn" onclick="copyInstallCmd()">نسخ الأمر</button>
+      </div>
+    </section>
+
+    <h2 class="section-title">أبرز مميزات الإضافة</h2>
+    <section class="grid">
+      <div class="card">
+        <div class="card-icon">⚡</div>
+        <h3>استعادة فورية في ثانيتين</h3>
+        <p>استرجاع كامل لإعدادات النظام، التونير (DiSEqC / USALS)، قوائم القنوات، وملفات الإيمو والسيرفرات دون تعقيد.</p>
+      </div>
+      <div class="card">
+        <div class="card-icon">🌐</div>
+        <h3>حفظ إعدادات الشبكة والواي فاي</h3>
+        <p>نسخ واستعادة إعدادات الاتصال السلكي واللاسلكي وكلمات مرور Wi-Fi ومفاتيح API الخاصة بإضافاتك.</p>
+      </div>
+      <div class="card">
+        <div class="card-icon">🧩</div>
+        <h3>تثبيت الإضافات المفضلة تلقائيًا</h3>
+        <p>إعادة تثبيت حزمك وبلوجناتك الأساسية بضغطة واحدة مباشرة بعد تفليش صورة جديدة على الجهاز.</p>
+      </div>
+      <div class="card">
+        <div class="card-icon">🔄</div>
+        <h3>تحديث مباشر من داخل البلوجن</h3>
+        <p>فحص تلقائي لآخر الإصدارات المنشورة على GitHub وتثبيت التحديثات الجديدة بضغطة زر دون الحاجة للكمبيوتر.</p>
+      </div>
+      <div class="card">
+        <div class="card-icon">🐍</div>
+        <h3>توافق شامل Python 2 و Python 3</h3>
+        <p>مبني ليعمل بسلاسة تامة على الصور القديمة والحديثة بمختلف معماريات المعالجات (ARM / MIPS / AArch64).</p>
+      </div>
+      <div class="card">
+        <div class="card-icon">💾</div>
+        <h3>دعم وسائط التخزين المتعددة</h3>
+        <p>حفظ واسترجاع النسخ الاحتياطية بمرونة من الفلاشة USB أو القرص الصلب HDD أو الذاكرة الداخلية.</p>
+      </div>
+    </section>
+
+    <section class="compat-box">
+      <h2>الصور المدعومة</h2>
+      <p style="color: var(--muted); margin-top: 6px;">تم اختبار الإضافة لتعمل بكفاءة عالية على أشهر صور Enigma2</p>
+      <div class="tags">
+        <span class="tag">OpenATV</span>
+        <span class="tag">OpenPLi</span>
+        <span class="tag">EGAMI</span>
+        <span class="tag">OpenBH</span>
+        <span class="tag">Pure2</span>
+        <span class="tag">VTi</span>
+        <span class="tag">OpenViX</span>
+        <span class="tag">DreamOS</span>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container">
+      تم التطوير بواسطة <a href="https://github.com/mizouh1984" target="_blank" rel="noopener">mizouh1984</a> • جميع الحقوق محفوظة &copy; 2026
+    </div>
+  </footer>
+
+  <script>
+    function copyInstallCmd() {
+      const cmd = document.getElementById('install-cmd').innerText;
+      navigator.clipboard.writeText(cmd).then(() => {
+        const btn = document.querySelector('.copy-btn');
+        const original = btn.innerText;
+        btn.innerText = 'تم النسخ ✓';
+        btn.style.background = '#10b981';
+        btn.style.borderColor = '#10b981';
+        setTimeout(() => {
+          btn.innerText = original;
+          btn.style.background = '';
+          btn.style.borderColor = '';
+        }, 2000);
+      });
+    }
+
+    async function loadGitHubReleaseData() {
+      const repo = 'mizouh1984/mizou1984backup';
+      try {
+        const res = await fetch(`https://api.github.com/repos/${repo}/releases`);
+        if (!res.ok) return;
+        const releases = await res.json();
+        if (!Array.isArray(releases) || releases.length === 0) return;
+
+        let totalDownloads = 0;
+        releases.forEach(rel => {
+          (rel.assets || []).forEach(asset => {
+            totalDownloads += asset.download_count || 0;
+          });
+        });
+
+        const latest = releases[0];
+        document.getElementById('version-badge').innerText = latest.tag_name;
+        document.getElementById('latest-tag').innerText = latest.tag_name;
+        document.getElementById('download-count').innerText = totalDownloads.toLocaleString('en-US');
+
+        const ipkAsset = (latest.assets || []).find(a => a.name.endsWith('.ipk'));
+        const debAsset = (latest.assets || []).find(a => a.name.endsWith('.deb'));
+
+        if (ipkAsset) {
+          document.getElementById('ipk-btn').href = ipkAsset.browser_download_url;
+        }
+        if (debAsset) {
+          document.getElementById('deb-btn').href = debAsset.browser_download_url;
+        }
+      } catch (e) {
+        console.error('Failed to fetch GitHub release info:', e);
+      }
+    }
+
+    loadGitHubReleaseData();
+  </script>
+</body>
+</html>
