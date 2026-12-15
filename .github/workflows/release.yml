@@ -39,9 +39,9 @@ jobs:
         run: |
           PKG_NAME="enigma2-plugin-extensions-mizou1984backup"
           VERSION="${{ steps.meta.outputs.version }}"
-          PLUGIN_TARGET="usr/lib/enigma2/python/Plugins/Extensions/mizou1984backup"
+          PLUGIN_TARGET="usr/lib/enigma2/python/Plugins/Extensions/Mizou1984Backup"
 
-          rm -rf build_ipk build_deb dist
+          rm -rf build_ipk build_deb build_ipk_ar dist
           mkdir -p dist
 
           # --- 1. بناء حزمة IPK ---
@@ -66,13 +66,15 @@ jobs:
 
           cat <<'EOF' > build_ipk/CONTROL/postinst
           #!/bin/sh
-          chmod -R 755 /usr/lib/enigma2/python/Plugins/Extensions/mizou1984backup
+          rm -rf /usr/lib/enigma2/python/Plugins/Extensions/mizou1984backup
+          chmod -R 755 /usr/lib/enigma2/python/Plugins/Extensions/Mizou1984Backup
           echo "mizou1984backup installed successfully! Please restart Enigma2."
           exit 0
           EOF
 
           cat <<'EOF' > build_ipk/CONTROL/postrm
           #!/bin/sh
+          rm -rf /usr/lib/enigma2/python/Plugins/Extensions/Mizou1984Backup
           rm -rf /usr/lib/enigma2/python/Plugins/Extensions/mizou1984backup
           exit 0
           EOF
