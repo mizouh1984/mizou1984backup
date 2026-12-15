@@ -1,0 +1,77 @@
+<skin>
+    <!-- FullHD (1920x1080) Modern Enigma2 OSD Skin with mizou1984 Icon, Arabic Support & Bottom Auto-Update Button -->
+    <screen name="Mizou1984MainScreen" position="center,center" size="1760,960" resolution="1920,1080" title="mizou1984backup FullHD" backgroundColor="#0b1220">
+        <eLabel position="0,0" size="1760,118" backgroundColor="#111b2e" zPosition="-1" />
+        <eLabel position="0,118" size="1760,3" backgroundColor="#0284c7" zPosition="0" />
+
+        <ePixmap pixmap="/usr/lib/enigma2/python/Plugins/Extensions/Mizou1984Backup/plugin.png" position="40,15" size="220,88" alphatest="blend" />
+        <widget name="header_title" position="290,26" size="980,62" font="Regular;38" foregroundColor="#f8fafc" backgroundColor="#111b2e" transparent="1" />
+        <widget name="version_label" position="1290,36" size="430,44" font="Regular;26" halign="right" foregroundColor="#38bdf8" backgroundColor="#111b2e" transparent="1" />
+
+        <widget name="status_banner" position="40,142" size="1680,62" font="Regular;26" valign="center" foregroundColor="#e2e8f0" backgroundColor="#162238" />
+
+        <widget name="menu_list" position="40,226" size="780,600" itemHeight="72" font="Regular;28" enableWrapAround="1" scrollbarMode="showOnDemand" backgroundColor="#0f172a" foregroundColor="#f1f5f9" backgroundColorSelected="#0284c7" foregroundColorSelected="#ffffff" />
+        <widget name="detail_box" position="850,226" size="870,600" font="Regular;25" foregroundColor="#cbd5e1" backgroundColor="#131e33" />
+
+        <eLabel position="0,852" size="1760,108" backgroundColor="#090f1b" zPosition="-1" />
+        <ePixmap pixmap="skin_default/buttons/red.png" position="36,888" size="36,36" alphatest="on" />
+        <widget name="key_red" position="82,884" size="210,44" font="Regular;25" foregroundColor="#f8fafc" transparent="1" />
+
+        <ePixmap pixmap="skin_default/buttons/green.png" position="310,888" size="36,36" alphatest="on" />
+        <widget name="key_green" position="356,884" size="250,44" font="Regular;25" foregroundColor="#f8fafc" transparent="1" />
+
+        <ePixmap pixmap="skin_default/buttons/yellow.png" position="630,888" size="36,36" alphatest="on" />
+        <widget name="key_yellow" position="676,884" size="270,44" font="Regular;25" foregroundColor="#f8fafc" transparent="1" />
+
+        <ePixmap pixmap="skin_default/buttons/blue.png" position="970,888" size="36,36" alphatest="on" />
+        <widget name="key_blue" position="1016,884" size="300,44" font="Regular;25" foregroundColor="#f8fafc" transparent="1" />
+
+        <eLabel position="1340,876" size="380,60" backgroundColor="#0284c7" zPosition="0" />
+        <widget name="key_autoupdate" position="1352,884" size="356,44" font="Regular;25" halign="center" valign="center" foregroundColor="#ffffff" backgroundColor="#0284c7" transparent="1" zPosition="1" />
+    </screen>
+
+    <screen name="Mizou1984BackupPickerScreen" position="center,center" size="1760,960" resolution="1920,1080" title="Select Backup &amp; Files" backgroundColor="#0b1220">
+        <eLabel position="0,0" size="1760,104" backgroundColor="#111b2e" zPosition="-1" />
+        <eLabel position="0,104" size="1760,3" backgroundColor="#0284c7" zPosition="0" />
+        <widget name="picker_title" position="40,24" size="1680,54" font="Regular;36" foregroundColor="#f8fafc" transparent="1" />
+        <widget name="picker_hint" position="40,124" size="1680,52" font="Regular;24" foregroundColor="#38bdf8" backgroundColor="#162238" valign="center" />
+
+        <widget name="pane_left_label" position="40,192" size="680,44" font="Regular;24" foregroundColor="#f8fafc" backgroundColor="#111b2e" valign="center" />
+        <widget name="pane_right_label" position="750,192" size="970,44" font="Regular;24" foregroundColor="#f8fafc" backgroundColor="#111b2e" valign="center" />
+
+        <widget name="archive_list" position="40,242" size="680,584" itemHeight="64" font="Regular;25" enableWrapAround="1" scrollbarMode="showOnDemand" backgroundColor="#0f172a" foregroundColor="#f8fafc" backgroundColorSelected="#0284c7" foregroundColorSelected="#ffffff" />
+        <widget name="file_list" position="750,242" size="970,584" itemHeight="58" font="Regular;24" enableWrapAround="1" scrollbarMode="showOnDemand" backgroundColor="#131e33" foregroundColor="#cbd5e1" backgroundColorSelected="#0284c7" foregroundColorSelected="#ffffff" />
+
+        <eLabel position="0,852" size="1760,108" backgroundColor="#090f1b" zPosition="-1" />
+        <ePixmap pixmap="skin_default/buttons/red.png" position="44,888" size="36,36" alphatest="on" />
+        <widget name="key_red" position="92,884" size="260,44" font="Regular;25" foregroundColor="#f8fafc" transparent="1" />
+
+        <ePixmap pixmap="skin_default/buttons/green.png" position="420,888" size="36,36" alphatest="on" />
+        <widget name="key_green" position="468,884" size="360,44" font="Regular;25" foregroundColor="#f8fafc" transparent="1" />
+
+        <ePixmap pixmap="skin_default/buttons/yellow.png" position="900,888" size="36,36" alphatest="on" />
+        <widget name="key_yellow" position="948,884" size="360,44" font="Regular;25" foregroundColor="#f8fafc" transparent="1" />
+    </screen>
+
+    <screen name="Mizou1984InstallerScreen" position="center,center" size="1640,900" resolution="1920,1080" title="Batch Installer" backgroundColor="#0b1220">
+        <eLabel position="0,0" size="1640,100" backgroundColor="#111b2e" zPosition="-1" />
+        <widget name="inst_title" position="40,22" size="1560,52" font="Regular;34" foregroundColor="#f8fafc" transparent="1" />
+        <widget name="inst_banner" position="40,118" size="1560,52" font="Regular;24" foregroundColor="#38bdf8" backgroundColor="#162238" valign="center" />
+        <widget name="inst_progress" position="40,188" size="1560,20" foregroundColor="#0284c7" backgroundColor="#1e293b" />
+        <widget name="inst_log" position="40,228" size="1560,540" font="Regular;23" foregroundColor="#e2e8f0" backgroundColor="#090f1b" />
+        <eLabel position="0,796" size="1640,104" backgroundColor="#090f1b" zPosition="-1" />
+        <ePixmap pixmap="skin_default/buttons/red.png" position="44,830" size="36,36" alphatest="on" />
+        <widget name="key_red" position="92,826" size="280,44" font="Regular;25" foregroundColor="#f8fafc" transparent="1" />
+    </screen>
+
+    <screen name="Mizou1984SetupScreen" position="center,center" size="1560,860" resolution="1920,1080" title="mizou1984backup Setup" backgroundColor="#0b1220">
+        <eLabel position="0,0" size="1560,96" backgroundColor="#111b2e" zPosition="-1" />
+        <widget name="setup_title" position="40,22" size="1480,50" font="Regular;34" foregroundColor="#f8fafc" transparent="1" />
+        <widget name="config" position="40,120" size="1480,600" itemHeight="64" font="Regular;26" scrollbarMode="showOnDemand" backgroundColor="#0f172a" foregroundColor="#f8fafc" backgroundColorSelected="#0284c7" foregroundColorSelected="#ffffff" />
+        <eLabel position="0,756" size="1560,104" backgroundColor="#090f1b" zPosition="-1" />
+        <ePixmap pixmap="skin_default/buttons/red.png" position="44,790" size="36,36" alphatest="on" />
+        <widget name="key_red" position="92,786" size="280,44" font="Regular;25" foregroundColor="#f8fafc" transparent="1" />
+        <ePixmap pixmap="skin_default/buttons/green.png" position="420,790" size="36,36" alphatest="on" />
+        <widget name="key_green" position="468,786" size="320,44" font="Regular;25" foregroundColor="#f8fafc" transparent="1" />
+    </screen>
+</skin>

@@ -1,0 +1,20 @@
+# Arabic translation catalog for mizou1984backup Enigma2 Plugin
+msgid ""
+msgstr ""
+"Project-Id-Version: mizou1984backup 1.2.0\n"
+"Language: ar\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgid "Smart Backup, 2s Key/Playlist Restore & Favorite Plugin Installer"
+msgstr "النسخ الاحتياطي الذكي واستعادة المفاتيح في ثانيتين وتثبيت الإضافات المفضلة"
+
+msgid "Smart Save"
+msgstr "حفظ ذكي"
+
+msgid "2s Restore"
+msgstr "استعادة 2 ث"
+
+msgid "Install Plugins"
+msgstr "تثبيت الإضافات"

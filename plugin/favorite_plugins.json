@@ -1,0 +1,83 @@
+[
+  {
+    "id": "xtreamity",
+    "name": "Xtreamity",
+    "category": "iptv",
+    "opkg_name": "enigma2-plugin-extensions-xtreamity",
+    "ipk_url": "https://github.com/kiddac/Xtreamity/releases/latest",
+    "estimated_seconds": 75,
+    "enabled": true
+  },
+  {
+    "id": "estalker",
+    "name": "EStalker",
+    "category": "iptv",
+    "opkg_name": "enigma2-plugin-extensions-estalker",
+    "ipk_url": "https://github.com/kiddac/EStalker/releases/latest",
+    "estimated_seconds": 65,
+    "enabled": true
+  },
+  {
+    "id": "xklass",
+    "name": "XKlass",
+    "category": "iptv",
+    "opkg_name": "enigma2-plugin-extensions-xklass",
+    "ipk_url": "https://github.com/kiddac/XKlass/releases/latest",
+    "estimated_seconds": 65,
+    "enabled": true
+  },
+  {
+    "id": "jedi",
+    "name": "JediMakerXtream",
+    "category": "iptv",
+    "opkg_name": "enigma2-plugin-extensions-jedimakerxtream",
+    "ipk_url": "https://github.com/kiddac/JediMakerXtream/releases/latest",
+    "estimated_seconds": 55,
+    "enabled": true
+  },
+  {
+    "id": "ajpanel",
+    "name": "AJPanel",
+    "category": "utility",
+    "opkg_name": "enigma2-plugin-extensions-ajpanel",
+    "ipk_url": "https://raw.githubusercontent.com/biko-73/AjPanel/main/installer.sh",
+    "estimated_seconds": 80,
+    "enabled": true
+  },
+  {
+    "id": "oscam-emu",
+    "name": "OSCam-Emu",
+    "category": "softcam",
+    "opkg_name": "enigma2-plugin-softcams-oscam-emu",
+    "ipk_url": "feed://softcams",
+    "estimated_seconds": 70,
+    "enabled": true
+  },
+  {
+    "id": "ncam",
+    "name": "NCam",
+    "category": "softcam",
+    "opkg_name": "enigma2-plugin-softcams-ncam",
+    "ipk_url": "feed://softcams",
+    "estimated_seconds": 60,
+    "enabled": true
+  },
+  {
+    "id": "subssupport",
+    "name": "SubsSupport",
+    "category": "media",
+    "opkg_name": "enigma2-plugin-extensions-subssupport",
+    "ipk_url": "feed://extensions",
+    "estimated_seconds": 50,
+    "enabled": true
+  },
+  {
+    "id": "e2iplayer",
+    "name": "E2iPlayer",
+    "category": "media",
+    "opkg_name": "enigma2-plugin-extensions-e2iplayer",
+    "ipk_url": "feed://extensions",
+    "estimated_seconds": 90,
+    "enabled": true
+  }
+]

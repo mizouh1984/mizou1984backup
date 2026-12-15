@@ -1,0 +1,7 @@
+{
+  "plugin": "mizou1984backup",
+  "version": "1.2.0",
+  "changelog": "mizou1984backup v1.2.0 — Full System Backup & Restore: Tuner (Nims/satellites.xml), Network/WiFi, Root/SSH/Samba Passwords, ALL API Keys, SoftCam/OSCam, Playlists & Channels",
+  "ipk_url": "https://github.com/mizou1984/mizou1984backup/releases/latest/download/enigma2-plugin-extensions-mizou1984backup_1.2.0_all.ipk",
+  "install_sh_url": "https://raw.githubusercontent.com/mizou1984/mizou1984backup/main/install.sh"
+}
