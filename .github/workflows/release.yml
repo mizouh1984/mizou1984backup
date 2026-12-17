@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag_name:
-        description: 'Release tag (e.g. v1.2.0)'
+        description: 'Release tag (e.g. v1.3.0)'
         required: true
-        default: 'v1.2.0'
+        default: 'v1.3.0'
 
 permissions:
   contents: write
@@ -21,6 +21,9 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          ref: main
+          token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Determine version and package metadata
         id: meta
@@ -31,13 +34,15 @@ jobs:
             TAG="${GITHUB_REF#refs/tags/}"
           fi
           VERSION="${TAG#v}"
+          PKG_NAME="enigma2-plugin-extensions-mizou1984backup"
           echo "tag=$TAG" >> $GITHUB_OUTPUT
           echo "version=$VERSION" >> $GITHUB_OUTPUT
+          echo "pkg_name=$PKG_NAME" >> $GITHUB_OUTPUT
           echo "Building mizou1984backup version $VERSION (Tag: $TAG)"
 
       - name: Prepare package structure and build IPK & DEB
         run: |
-          PKG_NAME="enigma2-plugin-extensions-mizou1984backup"
+          PKG_NAME="${{ steps.meta.outputs.pkg_name }}"
           VERSION="${{ steps.meta.outputs.version }}"
           PLUGIN_TARGET="usr/lib/enigma2/python/Plugins/Extensions/Mizou1984Backup"
 
@@ -125,3 +130,27 @@ jobs:
           files: |
             dist/*.ipk
             dist/*.deb
+
+      - name: Update version.json with new release links
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          VERSION="${{ steps.meta.outputs.version }}"
+          PKG_NAME="${{ steps.meta.outputs.pkg_name }}"
+          REPO="${{ github.repository }}"
+
+          cat <<EOF > version.json
+          {
+            "name": "mizou1984backup",
+            "version": "${VERSION}",
+            "tag": "${TAG}",
+            "ipk_url": "https://github.com/${REPO}/releases/download/${TAG}/${PKG_NAME}_${VERSION}_all.ipk",
+            "deb_url": "https://github.com/${REPO}/releases/download/${TAG}/${PKG_NAME}_${VERSION}_all.deb",
+            "cdn_url": "https://cdn.jsdelivr.net/gh/${REPO}@main/",
+            "raw_url": "https://raw.githubusercontent.com/${REPO}/main/"
+          }
+          EOF
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add version.json
+          git diff --cached --quiet || (git commit -m "Update version.json to ${TAG}" && git push origin main)
