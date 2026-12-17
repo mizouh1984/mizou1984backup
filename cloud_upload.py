@@ -12,7 +12,7 @@ except ImportError:
     from urllib2 import Request, urlopen, URLError, HTTPError
 
 # غيّر هذا الرابط إلى رابط الـ Cloudflare Worker الخاص بك
-CLOUD_VAULT_UPLOAD_URL = "https://e2store-vault-api.hamoumizou198.workers.dev/upload"
+CLOUD_VAULT_UPLOAD_URL = "https://e2store-vault-api.hamouzmizou1984.workers.dev/upload"
 
 
 def get_device_id():
