@@ -1,8 +1,9 @@
 {
-  "plugin": "mizou1984backup",
+  "name": "mizou1984backup",
   "version": "1.3.0",
-  "changelog": "mizou1984backup v1.3.0 — Full Python 3 Safety, Safe EPG Snapshot, TAR.GZ/ZIP Compression Ratios, FHD & WQHD 4K Skins, AR/EN/FR (.po/.mo), Progress Bar & Logs, Archive Info Card, E2Store + jsDelivr CDN Mirrors",
-  "ipk_url": "https://github.com/mizou1984/mizou1984backup/releases/latest/download/enigma2-plugin-extensions-mizou1984backup_1.3.0_all.ipk",
-  "cdn_version_url": "https://cdn.jsdelivr.net/gh/mizou1984/mizou1984backup@main/version.json",
-  "install_sh_url": "https://raw.githubusercontent.com/mizou1984/mizou1984backup/main/install.sh"
+  "tag": "v1.3.0",
+  "ipk_url": "https://github.com/mizouh1984/mizou1984backup/releases/download/v1.3.0/enigma2-plugin-extensions-mizou1984backup_1.3.0_all.ipk",
+  "deb_url": "https://github.com/mizouh1984/mizou1984backup/releases/download/v1.3.0/enigma2-plugin-extensions-mizou1984backup_1.3.0_all.deb",
+  "cdn_url": "https://cdn.jsdelivr.net/gh/mizouh1984/mizou1984backup@main/",
+  "raw_url": "https://raw.githubusercontent.com/mizouh1984/mizou1984backup/main/"
 }
