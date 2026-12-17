@@ -28,4 +28,4 @@
 ## التثبيت السريع عبر Telnet / SSH
 
 ```sh
-wget --no-check-certificate -O - [https://raw.githubusercontent.com/mizouh1984/mizou1984backup/main/install.sh](https://raw.githubusercontent.com/mizouh1984/mizou1984backup/main/install.sh) | /bin/sh
+wget --no-check-certificate -O - https://raw.githubusercontent.com/mizouh1984/mizou1984backup/main/install.sh | /bin/sh
