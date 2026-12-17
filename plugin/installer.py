@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 from __future__ import print_function
 import os
+import io
 import json
 from enigma import eConsoleAppContainer
 
@@ -10,16 +11,12 @@ FAVORITE_PLUGINS_FILE = os.path.join(os.path.dirname(__file__), "favorite_plugin
 def load_favorite_plugins():
     if not os.path.isfile(FAVORITE_PLUGINS_FILE):
         return []
-    with open(FAVORITE_PLUGINS_FILE, "r") as handle:
-        data = json.load(handle)
+    with io.open(FAVORITE_PLUGINS_FILE, "r", encoding="utf-8", errors="ignore") as handle:
+        data = json.loads(handle.read())
     return [item for item in data if item.get("enabled", True)]
 
 
 def build_install_command(plugins_list):
-    """
-    Generates a single shell batch pipeline to install all favorite plugins
-    on a fresh Enigma2 image (~10 minutes depending on internet speed).
-    """
     cmds = ["opkg update"]
     for plugin in plugins_list:
         opkg_name = plugin.get("opkg_name", "").strip()

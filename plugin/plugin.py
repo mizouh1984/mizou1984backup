@@ -14,6 +14,11 @@ from Components.ConfigList import ConfigListScreen
 from Components.config import config, getConfigListEntry
 from enigma import getDesktop
 
+try:
+    from Tools import Notifications
+except Exception:
+    Notifications = None
+
 from . import PLUGIN_NAME, PLUGIN_VERSION
 from .i18n import tr
 from .scanner import scan_system, summarize_scan
@@ -24,9 +29,27 @@ from .backup_engine import (
     list_backups,
     inspect_archive,
     get_free_space_mb,
+    read_last_log,
 )
 from .installer import load_favorite_plugins, BatchPluginInstaller
 from .updater import check_for_update, apply_update
+from .e2store_sync import sync_with_e2store
+
+
+def _smart_notify(session, text, kind="info"):
+    """Non-blocking toast notification during live TV viewing."""
+    try:
+        msg_type = MessageBox.TYPE_ERROR if kind == "error" else MessageBox.TYPE_INFO
+        if Notifications is not None:
+            Notifications.AddPopup(text, msg_type, 5, "mizou1984backup_popup")
+            return
+    except Exception:
+        pass
+    try:
+        if session is not None:
+            session.open(MessageBox, text, MessageBox.TYPE_INFO, timeout=4)
+    except Exception:
+        pass
 
 
 def _load_screen_skin(screen_name):
@@ -34,16 +57,52 @@ def _load_screen_skin(screen_name):
     if os.path.isfile(skin_path):
         with open(skin_path, "r") as f:
             content = f.read()
-        marker = '<screen name="%s"' % screen_name
+
+        width = 1920
+        try:
+            width = getDesktop(0).size().width()
+        except Exception:
+            pass
+
+        target_name = screen_name
+        if width >= 2400 and ('<screen name="%s_WQHD"' % screen_name) in content:
+            target_name = "%s_WQHD" % screen_name
+
+        marker = '<screen name="%s"' % target_name
         start = content.find(marker)
         if start != -1:
             end = content.find("</screen>", start) + len("</screen>")
             raw_skin = content[start:end]
-            # Auto-scale down cleanly on 1280x720 HD skins
-            if getDesktop(0).size().width() < 1600 and screen_name == "Mizou1984MainScreen":
-                raw_skin = raw_skin.replace('size="1520,880"', 'size="1180,660"')
+            if target_name != screen_name:
+                raw_skin = raw_skin.replace('name="%s"' % target_name, 'name="%s"' % screen_name, 1)
             return raw_skin
     return '<screen name="%s" position="center,center" size="1100,640" title="mizou1984backup"></screen>' % screen_name
+
+
+class Mizou1984LogScreen(Screen):
+    skin = _load_screen_skin("Mizou1984LogScreen")
+
+    def __init__(self, session):
+        Screen.__init__(self, session)
+        self["log_title"] = Label(tr("logs_title"))
+        self["log_text"] = Label("")
+        self["key_red"] = Label(tr("key_back"))
+        self["key_green"] = Label(tr("key_refresh"))
+
+        self["actions"] = ActionMap(
+            ["OkCancelActions", "ColorActions"],
+            {
+                "cancel": self.close,
+                "red": self.close,
+                "green": self.refresh_log,
+            },
+            -1,
+        )
+        self.refresh_log()
+
+    def refresh_log(self):
+        txt = read_last_log(config.plugins.mizou1984backup.backup_dir.value)
+        self["log_text"].setText(txt if txt else tr("logs_empty"))
 
 
 class Mizou1984SetupScreen(ConfigListScreen, Screen):
@@ -57,10 +116,18 @@ class Mizou1984SetupScreen(ConfigListScreen, Screen):
 
         entries = [
             getConfigListEntry(tr("cfg_lang"), config.plugins.mizou1984backup.language),
+            getConfigListEntry(tr("cfg_preset"), config.plugins.mizou1984backup.backup_preset),
             getConfigListEntry(tr("cfg_dir"), config.plugins.mizou1984backup.backup_dir),
-            getConfigListEntry(tr("cfg_autoupdate"), config.plugins.mizou1984backup.auto_update),
+            getConfigListEntry(tr("cfg_format"), config.plugins.mizou1984backup.compression_format),
+            getConfigListEntry(tr("cfg_epg"), config.plugins.mizou1984backup.safe_epg),
+            getConfigListEntry(tr("cfg_autorestart"), config.plugins.mizou1984backup.auto_restart_gui),
             getConfigListEntry(tr("cfg_protect"), config.plugins.mizou1984backup.preserve_tuner_network),
             getConfigListEntry(tr("cfg_bouquets"), config.plugins.mizou1984backup.backup_bouquets),
+            getConfigListEntry(tr("cfg_autoupdate"), config.plugins.mizou1984backup.auto_update),
+            getConfigListEntry(tr("cfg_e2store"), config.plugins.mizou1984backup.e2store_enabled),
+            getConfigListEntry(tr("cfg_e2store_repo"), config.plugins.mizou1984backup.e2store_repo),
+            getConfigListEntry(tr("cfg_e2store_token"), config.plugins.mizou1984backup.e2store_token),
+            getConfigListEntry(tr("cfg_cdn"), config.plugins.mizou1984backup.use_jsdelivr_cdn),
         ]
         ConfigListScreen.__init__(self, entries, session=session)
         self["actions"] = ActionMap(
@@ -74,6 +141,9 @@ class Mizou1984SetupScreen(ConfigListScreen, Screen):
         )
 
     def key_save(self):
+        preset = config.plugins.mizou1984backup.backup_preset.value
+        if preset != "custom":
+            config.plugins.mizou1984backup.backup_dir.value = preset
         for x in self["config"].list:
             x[1].save()
         self.close(True)
@@ -99,12 +169,13 @@ class Mizou1984BackupPickerScreen(Screen):
         self["picker_hint"] = Label(tr("picker_hint_left"))
         self["pane_left_label"] = Label(tr("pane_left_label"))
         self["pane_right_label"] = Label(tr("pane_right_label"))
+        self["archive_info"] = Label("")
         self["key_red"] = Label(tr("key_back"))
         self["key_green"] = Label(tr("key_restore_sel"))
         self["key_yellow"] = Label(tr("key_toggle"))
 
         archive_entries = [
-            ("%s (%d KB)" % (a["name"], a["size_kb"]), a["path"]) for a in self.archives
+            ("%s (%s | %d KB)" % (a["name"], a["created_human"], a["size_kb"]), a) for a in self.archives
         ]
         if not archive_entries:
             archive_entries = [(tr("no_backups"), None)]
@@ -172,8 +243,23 @@ class Mizou1984BackupPickerScreen(Screen):
         if not cur or not cur[1]:
             self.manifest_items = []
             self["file_list"].setList([])
+            self["archive_info"].setText(tr("no_backups"))
             return
-        self.selected_archive = cur[1]
+        meta = cur[1]
+        self.selected_archive = meta["path"]
+        self["archive_info"].setText(
+            tr("archive_card_fmt")
+            % (
+                meta.get("created_human", "---"),
+                meta.get("image_info", "---"),
+                meta.get("channels_count", 0),
+                meta.get("format", "tar.gz"),
+                "ON" if meta.get("epg_included") else "OFF",
+                meta.get("raw_kb", meta.get("size_kb", 0)),
+                meta.get("size_kb", 0),
+                meta.get("ratio_pct", 0),
+            )
+        )
         manifest = inspect_archive(self.selected_archive)
         if not manifest:
             self.manifest_items = []
@@ -223,14 +309,12 @@ class Mizou1984BackupPickerScreen(Screen):
             protect_hardware=protect,
         )
         if not res.get("ok"):
-            self.session.open(MessageBox, res.get("error", "Restore error"), MessageBox.TYPE_ERROR)
+            _smart_notify(self.session, res.get("error", "Restore error"), "error")
             return
-        msg = tr("restore_restart_prompt") % (
-            res["elapsed_sec"],
-            res["restored_files"],
-            res["merged_settings"],
-        )
-        self.session.openWithCallback(self._restart_after_restore, MessageBox, msg, MessageBox.TYPE_YESNO)
+        _smart_notify(self.session, tr("notify_restore_ok") % (res["restored_files"], res["elapsed_sec"]))
+        if config.plugins.mizou1984backup.auto_restart_gui.value:
+            msg = tr("restore_restart_prompt") % (res["elapsed_sec"], res["restored_files"])
+            self.session.openWithCallback(self._restart_after_restore, MessageBox, msg, MessageBox.TYPE_YESNO)
 
     def _restart_after_restore(self, answer):
         if answer:
@@ -286,6 +370,7 @@ class Mizou1984MainScreen(Screen):
         self["header_title"] = Label("")
         self["version_label"] = Label("")
         self["status_banner"] = Label("")
+        self["op_progress"] = ProgressBar()
         self["menu_list"] = MenuList([])
         self["detail_box"] = Label("")
         self["key_red"] = Label("")
@@ -304,7 +389,7 @@ class Mizou1984MainScreen(Screen):
                 "yellow": self.do_instant_restore,
                 "blue": self.do_install_favorites,
                 "0": self.do_check_update,
-                "info": self.do_check_update,
+                "info": self.open_logs,
                 "menu": self.open_setup,
             },
             -1,
@@ -316,10 +401,14 @@ class Mizou1984MainScreen(Screen):
     def refresh_ui(self):
         bdir = resolve_backup_dir(config.plugins.mizou1984backup.backup_dir.value)
         free_mb = get_free_space_mb(bdir)
-        py_ver = "Py%d" % sys.version_info[0]
+        py_ver = "Py%d.%d" % (sys.version_info[0], sys.version_info[1])
+        fmt = config.plugins.mizou1984backup.compression_format.value.upper()
+        e2_state = "ON" if config.plugins.mizou1984backup.e2store_enabled.value else "OFF"
+
         self["header_title"].setText(tr("app_title"))
         self["version_label"].setText("v%s | %s | %d MB Free" % (PLUGIN_VERSION, py_ver, free_mb))
-        self["status_banner"].setText(tr("storage_banner") % bdir)
+        self["status_banner"].setText(tr("storage_banner") % (bdir, free_mb, fmt, e2_state))
+        self["op_progress"].setValue(0)
 
         entries = [
             (tr("menu_scan"), "scan"),
@@ -327,6 +416,8 @@ class Mizou1984MainScreen(Screen):
             (tr("menu_picker"), "picker"),
             (tr("menu_restore_fast"), "restore"),
             (tr("menu_install"), "install"),
+            (tr("menu_logs"), "logs"),
+            (tr("menu_e2store"), "e2store"),
             (tr("menu_update"), "update"),
             (tr("menu_setup"), "setup"),
         ]
@@ -341,19 +432,26 @@ class Mizou1984MainScreen(Screen):
     def _overview_text(self):
         archives = list_backups(config.plugins.mizou1984backup.backup_dir.value)
         latest = archives[0]["name"] if archives else "---"
+        latest_meta = (
+            "%s (%d KB, -%s%% | %d ch)"
+            % (archives[0]["created_human"], archives[0]["size_kb"], archives[0]["ratio_pct"], archives[0]["channels_count"])
+            if archives
+            else "---"
+        )
         return (
-            "mizou1984backup v%s\n\n"
-            "Latest Backup: %s\n"
-            "Saved Archives: %d\n"
-            "Favorite Plugins Queue: %d\n\n"
-            "- Full Backup: Tuner (Nims/satellites.xml), Network/WiFi, Root Passwords.\n"
-            "- Scans ALL API keys, Xtreamity, EStalker, XKlass, oscam.server, SoftCam.Key & Channels."
-        ) % (PLUGIN_VERSION, latest, len(archives), len(load_favorite_plugins()))
+            "mizou1984backup v%s (Python 3 Ready · FHD & WQHD 4K)\n\n"
+            "Latest Archive: %s\n"
+            "Info: %s\n"
+            "Saved Archives: %d | Plugins Queue: %d\n\n"
+            "- Safe EPG Snapshot (eEPGCache) + TAR.GZ / ZIP Compression.\n"
+            "- Full Backup: Tuner (Nims), Network/WiFi, Passwords, ALL API keys, SoftCam & Bouquets.\n"
+            "- E2Store & jsDelivr CDN Mirror Integration Ready."
+        ) % (PLUGIN_VERSION, latest, latest_meta, len(archives), len(load_favorite_plugins()))
 
     def silent_update_notice(self):
         info = check_for_update()
         if info.get("ok") and info.get("has_update"):
-            self["version_label"].setText("v%s -> v%s Available!" % (PLUGIN_VERSION, info["remote_version"]))
+            self["version_label"].setText("v%s -> v%s (%s)" % (PLUGIN_VERSION, info["remote_version"], info.get("mirror", "CDN")))
 
     def run_selected(self):
         cur = self["menu_list"].getCurrent()
@@ -370,6 +468,10 @@ class Mizou1984MainScreen(Screen):
             self.do_instant_restore()
         elif act == "install":
             self.do_install_favorites()
+        elif act == "logs":
+            self.open_logs()
+        elif act == "e2store":
+            self.do_e2store_sync()
         elif act == "update":
             self.do_check_update()
         elif act == "setup":
@@ -378,9 +480,14 @@ class Mizou1984MainScreen(Screen):
     def open_setup(self):
         self.session.openWithCallback(lambda _saved: self.refresh_ui(), Mizou1984SetupScreen)
 
+    def open_logs(self):
+        self.session.open(Mizou1984LogScreen)
+
     def do_scan(self):
+        self["op_progress"].setValue(35)
         items = scan_system(include_channels=config.plugins.mizou1984backup.backup_bouquets.value)
         summary = summarize_scan(items)
+        self["op_progress"].setValue(100)
         cats = summary.get("by_category", {})
         cat_line = " | ".join(["%s:%d" % (k, v) for k, v in sorted(cats.items())])
         lines = [
@@ -388,66 +495,97 @@ class Mizou1984MainScreen(Screen):
             cat_line,
             "----------------------------------------",
         ]
-        for item in items[:14]:
+        for item in items[:13]:
             lines.append("[%s] %s" % (item["category"], item["path"]))
         self["detail_box"].setText("\n".join(lines))
 
     def do_smart_save(self):
+        self["op_progress"].setValue(25)
         res = smart_save(
             backup_dir=config.plugins.mizou1984backup.backup_dir.value,
             include_channels=config.plugins.mizou1984backup.backup_bouquets.value,
             protect_hardware=config.plugins.mizou1984backup.preserve_tuner_network.value,
+            compression_format=config.plugins.mizou1984backup.compression_format.value,
+            include_epg=config.plugins.mizou1984backup.safe_epg.value,
         )
+        if not res.get("ok"):
+            self["op_progress"].setValue(0)
+            err = res.get("error", "Unknown error")
+            self["detail_box"].setText("ERROR: %s" % err)
+            _smart_notify(self.session, tr("notify_save_fail") % err, "error")
+            return
+
+        self["op_progress"].setValue(100)
         self["detail_box"].setText(
             tr("save_done")
             % (
+                res["format"].upper(),
                 res["elapsed_sec"],
                 res["archive_path"],
+                res["raw_kb"],
+                res["compressed_kb"],
+                res["ratio_pct"],
                 res["files_count"],
-                res["settings_exported"],
-                res.get("api_keys_exported", 0),
+                res["channels_count"],
+                "ON" if res["epg_included"] else "OFF",
             )
         )
+        _smart_notify(self.session, tr("notify_save_ok") % (res["format"].upper(), res["compressed_kb"], res["files_count"]))
 
     def do_instant_restore(self):
+        self["op_progress"].setValue(35)
         protect = config.plugins.mizou1984backup.preserve_tuner_network.value
         res = instant_restore(
             backup_dir=config.plugins.mizou1984backup.backup_dir.value,
             protect_hardware=protect,
         )
         if not res.get("ok"):
-            self.session.open(MessageBox, res.get("error", "Restore error"), MessageBox.TYPE_ERROR)
+            self["op_progress"].setValue(0)
+            _smart_notify(self.session, res.get("error", "Restore error"), "error")
             return
+
+        self["op_progress"].setValue(100)
         self["detail_box"].setText(
             tr("restore_done")
             % (
                 res["elapsed_sec"],
                 res["restored_files"],
                 res["merged_settings"],
+                "YES" if res.get("epg_loaded") else "NO",
                 res["preserved_settings"],
             )
         )
-        if not protect:
-            prompt = tr("restore_restart_prompt") % (
-                res["elapsed_sec"],
-                res["restored_files"],
-                res["merged_settings"],
-            )
+        _smart_notify(self.session, tr("notify_restore_ok") % (res["restored_files"], res["elapsed_sec"]))
+        if config.plugins.mizou1984backup.auto_restart_gui.value:
+            prompt = tr("restore_restart_prompt") % (res["elapsed_sec"], res["restored_files"])
             self.session.openWithCallback(self._restart_gui, MessageBox, prompt, MessageBox.TYPE_YESNO)
 
     def do_install_favorites(self):
         self.session.open(Mizou1984InstallerScreen)
 
+    def do_e2store_sync(self):
+        self["op_progress"].setValue(50)
+        res = sync_with_e2store(config.plugins.mizou1984backup.backup_dir.value)
+        self["op_progress"].setValue(100)
+        self["detail_box"].setText(
+            tr("e2store_done")
+            % (
+                res.get("jsdelivr_url", ""),
+                res.get("github_raw_url", ""),
+                res.get("status", ""),
+            )
+        )
+
     def do_check_update(self):
         info = check_for_update()
         if not info.get("ok"):
-            self["detail_box"].setText("GitHub Error: %s" % info.get("error"))
+            self["detail_box"].setText("Update Error: %s" % info.get("error"))
             return
         if not info.get("has_update"):
-            self["detail_box"].setText(tr("update_up_to_date") % info["current_version"])
+            self["detail_box"].setText(tr("update_up_to_date") % (info["current_version"], info.get("mirror", "GitHub")))
             return
         self._pending_update = info
-        prompt = tr("update_available") % (info["remote_version"], info.get("changelog", ""))
+        prompt = tr("update_available") % (info["remote_version"], info.get("mirror", "CDN"), info.get("changelog", ""))
         self.session.openWithCallback(self._confirm_update, MessageBox, prompt, MessageBox.TYPE_YESNO)
 
     def _confirm_update(self, answer):
@@ -476,7 +614,7 @@ def Plugins(**kwargs):
     return [
         PluginDescriptor(
             name=PLUGIN_NAME,
-            description="Smart Backup, 2s Key/Playlist Restore & Favorite Plugin Installer (v%s)" % PLUGIN_VERSION,
+            description="E2Store Smart Backup (Py3 · FHD/4K · Safe EPG · ZIP/TAR.GZ · CDN) v%s" % PLUGIN_VERSION,
             where=[PluginDescriptor.WHERE_PLUGINMENU, PluginDescriptor.WHERE_EXTENSIONSMENU],
             icon="plugin.png",
             fnc=main,

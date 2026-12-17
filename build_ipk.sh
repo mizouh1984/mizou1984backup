@@ -1,9 +1,9 @@
 #!/bin/sh
-# Build valid Enigma2 .ipk package locally or in GitHub Actions
+# Build valid Enigma2 .ipk package (with compiled .mo locales) locally or in GitHub Actions
 set -e
 
 PKG_NAME="enigma2-plugin-extensions-mizou1984backup"
-VERSION="1.2.0"
+VERSION="1.3.0"
 ARCH="all"
 IPK_FILE="${PKG_NAME}_${VERSION}_${ARCH}.ipk"
 
@@ -13,10 +13,20 @@ mkdir -p /tmp/ipk_build/usr/lib/enigma2/python/Plugins/Extensions/Mizou1984Backu
 
 cp -r plugin/* /tmp/ipk_build/usr/lib/enigma2/python/Plugins/Extensions/Mizou1984Backup/
 
+if command -v msgfmt >/dev/null 2>&1; then
+  for L in ar en fr; do
+    PO_PATH="/tmp/ipk_build/usr/lib/enigma2/python/Plugins/Extensions/Mizou1984Backup/locale/$L/LC_MESSAGES/mizou1984backup.po"
+    MO_PATH="/tmp/ipk_build/usr/lib/enigma2/python/Plugins/Extensions/Mizou1984Backup/locale/$L/LC_MESSAGES/mizou1984backup.mo"
+    if [ -f "$PO_PATH" ]; then
+      msgfmt "$PO_PATH" -o "$MO_PATH" || true
+    fi
+  done
+fi
+
 cat <<EOF > /tmp/ipk_build/CONTROL/control
 Package: $PKG_NAME
 Version: $VERSION
-Description: Smart Enigma2 Backup, 2-Second Key/Playlist Restore & 1-Click Plugin Installer
+Description: E2Store Smart Enigma2 Backup (Py3, FHD/WQHD, Safe EPG, ZIP/TAR.GZ, AR/EN/FR)
 Section: extra
 Priority: optional
 Maintainer: mizou1984

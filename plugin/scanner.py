@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
 from __future__ import print_function
 import os
+import io
+import sys
 import glob
 
 SCAN_RULES = [
@@ -121,6 +123,16 @@ SCAN_RULES = [
         ]
     },
     {
+        "id": "epg_safe",
+        "name": "Safe EPG Database (epg.dat)",
+        "category": "epg",
+        "paths": [
+            "/etc/enigma2/epg.dat",
+            "/media/hdd/epg.dat",
+            "/media/usb/epg.dat"
+        ]
+    },
+    {
         "id": "bouquets_channels",
         "name": "Bouquets & Channel Lists",
         "category": "channels",
@@ -179,13 +191,84 @@ FULL_SCAN_FOLDERS = [
     ("/etc/ssh", "SSH Keys & Config", "password"),
 ]
 
-MAX_SCAN_FILE_BYTES = 5 * 1024 * 1024  # 5 MB guard against EPG/crashlogs
+MAX_SCAN_FILE_BYTES = 5 * 1024 * 1024
 SKIP_FILENAMES = (
     "epg.dat",
     "settings.bak_mizou",
     "settings.mizou_tmp",
+    "mizou1984_last.log",
 )
 SKIP_EXTENSIONS = (".tar.gz", ".zip", ".ipk", ".log", ".bak", ".pyc", ".pyo")
+
+
+def _safe_read_text(path):
+    try:
+        with io.open(path, "r", encoding="utf-8", errors="ignore") as f:
+            return f.read()
+    except Exception:
+        return ""
+
+
+def detect_image_info():
+    """Returns a concise receiver/image/Python3 descriptor for Archive Info Cards."""
+    distro = "Enigma2"
+    ver = ""
+    box = ""
+    for p in ("/etc/image-version", "/etc/issue"):
+        if os.path.isfile(p):
+            txt = _safe_read_text(p)
+            for line in txt.splitlines():
+                low = line.lower().strip()
+                if low.startswith("distro="):
+                    distro = line.split("=", 1)[1].strip()
+                elif low.startswith("version="):
+                    ver = line.split("=", 1)[1].strip()
+                elif low.startswith("box_type=") or low.startswith("machine="):
+                    box = line.split("=", 1)[1].strip()
+            if distro == "Enigma2" and txt.strip():
+                first = txt.strip().splitlines()[0].replace("\\n", "").replace("\\l", "").strip()
+                if first:
+                    distro = first[:24]
+            break
+    if not box and os.path.isfile("/etc/hostname"):
+        box = _safe_read_text("/etc/hostname").strip()
+    py_tag = "Py%d.%d" % (sys.version_info[0], sys.version_info[1])
+    parts = [p for p in (distro, ver, box, py_tag) if p]
+    return " · ".join(parts)
+
+
+def count_channels():
+    """Fast count of covered TV/Radio services from /etc/enigma2/lamedb or bouquets."""
+    lamedb = "/etc/enigma2/lamedb"
+    if os.path.isfile(lamedb):
+        try:
+            in_services = False
+            cnt = 0
+            with io.open(lamedb, "r", encoding="utf-8", errors="ignore") as f:
+                for line in f:
+                    s = line.strip()
+                    if s == "services":
+                        in_services = True
+                        continue
+                    if in_services and s == "end":
+                        break
+                    if in_services and ":" in s and len(s) > 10 and s.count(":") >= 4:
+                        cnt += 1
+            if cnt > 0:
+                return cnt
+        except Exception:
+            pass
+    # Fallback: count unique #SERVICE entries across userbouquet files
+    total = 0
+    for bfile in glob.glob("/etc/enigma2/userbouquet.*"):
+        try:
+            with io.open(bfile, "r", encoding="utf-8", errors="ignore") as f:
+                for line in f:
+                    if line.startswith("#SERVICE ") and ":64:" not in line:
+                        total += 1
+        except Exception:
+            pass
+    return total
 
 
 def _should_skip_file(fpath):
@@ -205,7 +288,6 @@ def _should_skip_file(fpath):
 
 def _collect_dir(dir_path):
     found = []
-    # followlinks=True is vital on Enigma2 where /usr/keys or /var/tuxbox/config are symlinks
     for root, _dirs, files in os.walk(dir_path, followlinks=True):
         for fname in files:
             full_path = os.path.join(root, fname)
@@ -216,6 +298,8 @@ def _collect_dir(dir_path):
 
 def _classify_path(path):
     low = path.lower()
+    if low.endswith("epg.dat"):
+        return "epg"
     if any(tok in low for tok in ("/etc/shadow", "/etc/passwd", "/etc/group", "smbpasswd", "smb.conf", "/dropbear/", "/etc/ssh/")):
         return "password"
     if any(tok in low for tok in ("/etc/network/", "wpa_supplicant", "resolv.conf", "/etc/hostname", "/etc/hosts", "automounts.xml", "/etc/fstab")):
@@ -236,7 +320,6 @@ def _classify_path(path):
 
 
 def _scan_plugin_extension_keys():
-    """Finds user API key / playlist / portal files stored inside Plugin Extensions folders."""
     ext_root = "/usr/lib/enigma2/python/Plugins/Extensions"
     found = []
     if not os.path.isdir(ext_root):
@@ -263,19 +346,21 @@ def _scan_plugin_extension_keys():
 
 def scan_system(include_channels=True):
     """
-    Full Enigma2 receiver scanner (following symlinks):
+    Python 3 compatible full Enigma2 receiver scanner (following symlinks):
     - Tuner & Satellite configs (/etc/enigma2/settings, unicable.xml, satellites.xml)
     - Network & WiFi credentials (/etc/network/*, wpa_supplicant, automounts.xml)
     - Root/Samba/SSH passwords (/etc/shadow, passwd, dropbear, samba)
     - Softcams, Servers & Keys (oscam.server, ncam.server, CCcam.cfg, SoftCam.Key)
-    - ALL API keys, IPTV playlists (Xtreamity, XKlass, Jedi), Stalker portals (EStalker)
-    - Plugin configs & Channel bouquets
+    - ALL API keys, IPTV playlists, Stalker portals, plugin configs & bouquets
+    (epg.dat is handled separately via Safe EPG Snapshot so it never corrupts)
     """
     discovered = []
     seen_paths = set()
 
     def _add_file(fpath, rule_name, category):
         if not include_channels and category == "channels":
+            return
+        if category == "epg" or os.path.basename(fpath) == "epg.dat":
             return
         if not os.path.isfile(fpath) or _should_skip_file(fpath):
             return
@@ -299,6 +384,8 @@ def scan_system(include_channels=True):
         category = rule.get("category", "plugin_config")
         if not include_channels and category == "channels":
             continue
+        if category == "epg":
+            continue
         rule_name = rule.get("name", "Custom")
         for pattern in rule.get("paths", []):
             matches = glob.glob(pattern) if ("*" in pattern or "?" in pattern) else [pattern]
@@ -309,27 +396,23 @@ def scan_system(include_channels=True):
                 elif os.path.isfile(path):
                     _add_file(path, rule_name, category)
 
-    # Deep recursive sweep of softcam, network, samba, and ssh directories
     for folder, rname, rcat in FULL_SCAN_FOLDERS:
         if os.path.isdir(folder):
             for fpath in _collect_dir(folder):
                 _add_file(fpath, rname, rcat)
 
-    # Full sweep of /etc/enigma2 (all plugin folders, API keys, settings, bouquets)
     if os.path.isdir("/etc/enigma2"):
         for fpath in _collect_dir("/etc/enigma2"):
             _add_file(fpath, "Enigma2 Config / Key", _classify_path(fpath))
 
-    # Secondary sweep for extra key/tuner/network/password patterns
     for pattern in KNOWN_EXTRA_KEY_PATTERNS:
         for path in glob.glob(pattern):
             if os.path.isdir(path):
                 for fpath in _collect_dir(path):
                     _add_file(fpath, "Auto-Detected File", _classify_path(fpath))
             elif os.path.isfile(path):
-                _add_file(path, "Auto-Detected File", _classify_path(path))
+                _add_file(path, "Auto-Detected File", _classify_path(fpath))
 
-    # Scan inside Extensions plugin folders for API key/token files
     for fpath in _scan_plugin_extension_keys():
         _add_file(fpath, "Plugin Extension API Key", _classify_path(fpath))
 

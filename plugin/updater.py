@@ -10,7 +10,13 @@ try:
 except ImportError:
     from urllib2 import urlopen, Request
 
-from . import PLUGIN_VERSION, VERSION_JSON_URL, RELEASES_BASE_URL
+from Components.config import config
+from . import (
+    PLUGIN_VERSION,
+    VERSION_JSON_URL,
+    VERSION_CDN_URL,
+    RELEASES_BASE_URL,
+)
 
 
 def _parse_version(ver_str):
@@ -35,40 +41,57 @@ def _http_get(url, timeout=8):
 
 def check_for_update():
     """
-    Checks GitHub raw version.json for a newer release of mizou1984backup.
+    Checks jsDelivr CDN mirror first (if enabled) and falls back seamlessly
+    to GitHub Raw version.json.
     """
+    prefer_cdn = True
     try:
-        raw = _http_get(VERSION_JSON_URL)
-        if isinstance(raw, bytes):
-            raw = raw.decode("utf-8", "ignore")
-        info = json.loads(raw)
-        remote_ver = info.get("version", PLUGIN_VERSION)
-        has_update = _parse_version(remote_ver) > _parse_version(PLUGIN_VERSION)
-        ipk_url = info.get(
-            "ipk_url",
-            "%s/enigma2-plugin-extensions-mizou1984backup_%s_all.ipk" % (RELEASES_BASE_URL, remote_ver),
-        )
-        return {
-            "ok": True,
-            "current_version": PLUGIN_VERSION,
-            "remote_version": remote_ver,
-            "has_update": has_update,
-            "changelog": info.get("changelog", ""),
-            "ipk_url": ipk_url,
-            "install_sh_url": info.get("install_sh_url", ""),
-        }
-    except Exception as err:
-        return {
-            "ok": False,
-            "current_version": PLUGIN_VERSION,
-            "error": str(err),
-        }
+        prefer_cdn = config.plugins.mizou1984backup.use_jsdelivr_cdn.value
+    except Exception:
+        pass
+
+    urls = [
+        ("jsDelivr CDN", VERSION_CDN_URL),
+        ("GitHub Raw", VERSION_JSON_URL),
+    ]
+    if not prefer_cdn:
+        urls.reverse()
+
+    last_err = ""
+    for label, target_url in urls:
+        try:
+            raw = _http_get(target_url)
+            if isinstance(raw, bytes):
+                raw = raw.decode("utf-8", "ignore")
+            info = json.loads(raw)
+            remote_ver = info.get("version", PLUGIN_VERSION)
+            has_update = _parse_version(remote_ver) > _parse_version(PLUGIN_VERSION)
+            ipk_url = info.get(
+                "ipk_url",
+                "%s/enigma2-plugin-extensions-mizou1984backup_%s_all.ipk" % (RELEASES_BASE_URL, remote_ver),
+            )
+            return {
+                "ok": True,
+                "mirror": label,
+                "current_version": PLUGIN_VERSION,
+                "remote_version": remote_ver,
+                "has_update": has_update,
+                "changelog": info.get("changelog", ""),
+                "ipk_url": ipk_url,
+                "install_sh_url": info.get("install_sh_url", ""),
+            }
+        except Exception as err:
+            last_err = "%s: %s" % (label, err)
+            continue
+
+    return {
+        "ok": False,
+        "current_version": PLUGIN_VERSION,
+        "error": last_err or "Network unreachable",
+    }
 
 
 def apply_update(update_info):
-    """
-    Downloads the new .ipk from GitHub Releases and installs it via opkg.
-    """
     ipk_url = update_info.get("ipk_url")
     install_sh = update_info.get("install_sh_url")
     tmp_ipk = "/tmp/mizou1984backup_update.ipk"
