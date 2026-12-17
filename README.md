@@ -21,18 +21,11 @@
 7. **بطاقة مقارنة ومعلومات فورية لكل نسخة + إشعارات ذكية غير مزعجة**:
    - عند تحديد أي نسخة يظهر: تاريخ الإنشاء، إصدار الصورة، عدد القنوات المغطاة، والحجم قبل/بعد الضغط مع إشعارات TV منبثقة خفيفة.
 8. **تكامل ذكي مع E2Store ومرايا jsDelivr CDN / GitHub**:
-   - جلب التحديثات والملفات عبر **jsDelivr CDN** (`https://cdn.jsdelivr.net/gh/mizou1984/mizou1984backup@main/`) مع احتياطي GitHub Raw.
+   - جلب التحديثات والملفات عبر **jsDelivr CDN** (`https://cdn.jsdelivr.net/gh/mizouh1984/mizou1984backup@main/`) مع احتياطي GitHub Raw.
 
 ---
 
 ## التثبيت السريع عبر Telnet / SSH
 
 ```sh
-wget -q "--no-check-certificate" https://raw.githubusercontent.com/mizou1984/mizou1984backup/main/install.sh -O - | /bin/sh
-```
-
-أو عبر ملف `.ipk`:
-
-```sh
-opkg install --force-reinstall --force-overwrite /tmp/enigma2-plugin-extensions-mizou1984backup_1.3.0_all.ipk
-```
+wget --no-check-certificate -O - [https://raw.githubusercontent.com/mizouh1984/mizou1984backup/main/install.sh](https://raw.githubusercontent.com/mizouh1984/mizou1984backup/main/install.sh) | /bin/sh
