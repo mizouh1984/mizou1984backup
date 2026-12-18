@@ -198,21 +198,43 @@ def _safe_epg_snapshot(stage_dir, target_dir):
         return None
 
 
-def _capture_installed_plugins(output_path):
+def _capture_installed_plugins(output_path, selected_plugins=None, selected_skins=None, softcam_items=None):
+    sections = []
+    if selected_plugins is not None:
+        sections.append("# Selected Plugins/Extensions (True in PluginSelector):")
+        for name in selected_plugins:
+            sections.append("plugin:%s" % name)
+    if selected_skins is not None:
+        sections.append("\n# Selected Enigma2 Skins:")
+        for name in selected_skins:
+            sections.append("skin:%s" % name)
+    if softcam_items is not None:
+        sections.append("\n# Complete SoftCam Files:")
+        for p in softcam_items[:40]:
+            sections.append("softcam:%s" % p)
+
+    opkg_lines = []
     try:
         out = subprocess.check_output(["opkg", "list-installed"])
         if isinstance(out, bytes):
             out = out.decode("utf-8", "ignore")
-        lines = [
+        opkg_lines = [
             ln.split(" - ")[0].strip()
             for ln in out.splitlines()
             if "enigma2-plugin-" in ln
         ]
-        with io.open(output_path, "w", encoding="utf-8") as f:
-            f.write("\n".join(lines) + "\n")
-        return len(lines)
     except Exception:
-        return 0
+        pass
+
+    sections.append("\n# opkg installed enigma2-plugin-* packages:")
+    sections.extend(opkg_lines)
+
+    try:
+        with io.open(output_path, "w", encoding="utf-8") as f:
+            f.write("\n".join(sections) + "\n")
+    except Exception:
+        pass
+    return len(selected_plugins or []) + len(opkg_lines)
 
 
 def smart_save(
@@ -221,12 +243,25 @@ def smart_save(
     protect_hardware=False,
     compression_format="tar.gz",
     include_epg=True,
+    include_plugins=True,
+    include_skins=True,
+    include_softcams=True,
 ):
     start_ts = time.time()
     target_dir = resolve_backup_dir(backup_dir)
     init_operation_log(target_dir, "SMART SAVE v%s (%s)" % (PLUGIN_VERSION, compression_format))
 
-    discovered = scan_system(include_channels=include_channels)
+    from .scanner import discover_installed_plugins, discover_installed_skins
+    selected_plugins = [p["name"] for p in discover_installed_plugins() if p.get("selected")] if include_plugins else []
+    selected_skins = [s["name"] for s in discover_installed_skins() if s.get("selected")] if include_skins else []
+
+    discovered = scan_system(
+        include_channels=include_channels,
+        include_plugins=include_plugins,
+        include_skins=include_skins,
+        include_softcams=include_softcams,
+    )
+    softcam_items = [d["path"] for d in discovered if d.get("category") == "softcam"]
     summary = summarize_scan(discovered)
     estimated_raw = summary["total_bytes"] + (2 * 1024 * 1024 if include_epg else 512 * 1024)
 
@@ -236,6 +271,7 @@ def smart_save(
         return {"ok": False, "error": space_check.get("error", "Storage check failed")}
 
     append_log(target_dir, "Storage verified: %s (%d MB free)" % (target_dir, space_check["free_mb"]))
+    append_log(target_dir, "Selected Extensions: %d | Selected Skins: %d | SoftCam Files: %d" % (len(selected_plugins), len(selected_skins), len(softcam_items)))
     append_log(target_dir, "Scanned %d files (%d KB uncompressed)" % (summary["total_files"], summary["total_bytes"] // 1024))
 
     fmt = "zip" if str(compression_format).lower() == "zip" else "tar.gz"
@@ -259,7 +295,11 @@ def smart_save(
         settings_stats = export_smart_settings(settings_cfg, protect_hardware=True)
 
         plugins_list = os.path.join(stage_dir, "installed_plugins.txt")
-        plugin_count = _capture_installed_plugins(plugins_list)
+        plugin_count = _capture_installed_plugins(plugins_list, selected_plugins, selected_skins, softcam_items)
+        try:
+            shutil.copy2(plugins_list, os.path.join(target_dir, "installed_plugins.txt"))
+        except Exception:
+            pass
 
         image_info = detect_image_info()
         channels_cnt = count_channels() if include_channels else 0
@@ -275,6 +315,8 @@ def smart_save(
             "raw_bytes": raw_bytes,
             "epg_included": bool(epg_info),
             "epg_path": epg_info["source"] if epg_info else "",
+            "selected_plugins": selected_plugins,
+            "selected_skins": selected_skins,
             "summary": summary,
             "settings_stats": settings_stats,
             "all_settings_stats": all_stats,
@@ -335,6 +377,8 @@ def smart_save(
             "files_count": len(discovered),
             "channels_count": channels_cnt,
             "epg_included": bool(epg_info),
+            "selected_plugins_count": len(selected_plugins),
+            "selected_skins_count": len(selected_skins),
             "raw_kb": raw_kb,
             "compressed_kb": comp_kb,
             "ratio_pct": ratio_pct,
@@ -453,6 +497,7 @@ def instant_restore(archive_path=None, backup_dir=None, selected_paths=None, pro
                 manifest = json.loads(mf.read())
 
         fs_root = os.path.join(tmp_extract, "fs")
+        chmod_exec_count = 0
         if os.path.isdir(fs_root):
             for root, _dirs, files in os.walk(fs_root):
                 for fname in files:
@@ -469,9 +514,16 @@ def instant_restore(archive_path=None, backup_dir=None, selected_paths=None, pro
                     shutil.copy2(src, dest)
                     if "/etc/network/" in dest or "wpa_supplicant" in dest:
                         network_touched = True
-                    if "/init.d/" in dest or "/camscript/" in dest or dest.endswith(".sh"):
+                    if (
+                        dest.startswith("/usr/bin/")
+                        or "/init.d/" in dest
+                        or "/camscript/" in dest
+                        or "/emu_scripts/" in dest
+                        or dest.endswith(".sh")
+                    ):
                         try:
                             os.chmod(dest, 0o755)
+                            chmod_exec_count += 1
                         except Exception:
                             pass
                     elif dest in ("/etc/shadow", "/etc/samba/smbpasswd") or "/dropbear/" in dest or "/etc/ssh/" in dest:
@@ -480,6 +532,8 @@ def instant_restore(archive_path=None, backup_dir=None, selected_paths=None, pro
                         except Exception:
                             pass
                     restored_files += 1
+        if chmod_exec_count > 0:
+            append_log(target_dir, "Applied chmod 755 to %d softcam binaries & startup scripts" % chmod_exec_count)
 
         # Safe EPG Snapshot Restore
         epg_snap = os.path.join(tmp_extract, "meta", "epg_snapshot.dat")

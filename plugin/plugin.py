@@ -30,7 +30,13 @@ except Exception:
 
 from . import PLUGIN_NAME, PLUGIN_VERSION, CLOUD_WORKER_URL
 from .i18n import tr
-from .scanner import scan_system, summarize_scan
+from .scanner import (
+    scan_system,
+    summarize_scan,
+    discover_installed_plugins,
+    discover_installed_skins,
+    save_backup_selection,
+)
 from .backup_engine import (
     smart_save,
     instant_restore,
@@ -236,6 +242,9 @@ class Mizou1984SetupScreen(ConfigListScreen, Screen):
             getConfigListEntry(tr("cfg_autorestart"), config.plugins.mizou1984backup.auto_restart_gui),
             getConfigListEntry(tr("cfg_protect"), config.plugins.mizou1984backup.preserve_tuner_network),
             getConfigListEntry(tr("cfg_bouquets"), config.plugins.mizou1984backup.backup_bouquets),
+            getConfigListEntry(tr("cfg_backup_plugins_ext"), config.plugins.mizou1984backup.backup_plugins_ext),
+            getConfigListEntry(tr("cfg_backup_skins"), config.plugins.mizou1984backup.backup_skins),
+            getConfigListEntry(tr("cfg_backup_softcams_full"), config.plugins.mizou1984backup.backup_softcams_full),
             getConfigListEntry(tr("cfg_autoupdate"), config.plugins.mizou1984backup.auto_update),
             getConfigListEntry(tr("cfg_e2store"), config.plugins.mizou1984backup.e2store_enabled),
             getConfigListEntry(tr("cfg_e2store_repo"), config.plugins.mizou1984backup.e2store_repo),
@@ -265,6 +274,122 @@ class Mizou1984SetupScreen(ConfigListScreen, Screen):
         for x in self["config"].list:
             x[1].cancel()
         self.close(False)
+
+
+class Mizou1984PluginSelectorScreen(Screen):
+    """
+    Dynamic Plugins & Skins Selector (PluginSelectorScreen).
+    OK: Toggle [✓]/[ ] | Blue: Select All / Unselect All | Yellow: Filter | Green: Save & Backup.
+    """
+    skin = _load_screen_skin("Mizou1984PluginSelectorScreen")
+
+    def __init__(self, session):
+        Screen.__init__(self, session)
+        self.session = session
+        self.filter_mode = "all"
+        self.plugin_items = discover_installed_plugins()
+        self.skin_items = discover_installed_skins()
+        self.visible_items = []
+
+        self["ps_title"] = Label(tr("ps_title"))
+        self["ps_summary"] = Label("")
+        self["ps_hint"] = Label(tr("ps_hint"))
+        self["ps_list"] = MenuList([])
+        self["key_red"] = Label(tr("key_back"))
+        self["key_green"] = Label(tr("ps_save_backup"))
+        self["key_yellow"] = Label("")
+        self["key_blue"] = Label(tr("ps_toggle_all"))
+
+        self["actions"] = ActionMap(
+            ["OkCancelActions", "ColorActions", "DirectionActions"],
+            {
+                "ok": self.toggle_current,
+                "cancel": self.exit_and_save,
+                "red": self.exit_and_save,
+                "green": self.save_and_start_backup,
+                "yellow": self.cycle_filter,
+                "blue": self.toggle_all_visible,
+            },
+            -1,
+        )
+        self._refresh_list()
+
+    def _persist(self):
+        p_map = {p["name"]: bool(p["selected"]) for p in self.plugin_items}
+        s_map = {s["name"]: bool(s["selected"]) for s in self.skin_items}
+        save_backup_selection(p_map, s_map, include_skin_extras=True)
+
+    def _refresh_list(self, keep_idx=0):
+        all_items = []
+        if self.filter_mode in ("all", "plugin"):
+            all_items.extend(self.plugin_items)
+        if self.filter_mode in ("all", "skin"):
+            all_items.extend(self.skin_items)
+        self.visible_items = all_items
+
+        entries = []
+        for idx, item in enumerate(self.visible_items):
+            mark = "[✓]" if item.get("selected") else "[ ]"
+            if item.get("kind") == "skin":
+                tag = "Skin"
+            elif item.get("is_system"):
+                tag = "System"
+            else:
+                tag = "Plugin"
+            entries.append(("%s [%s] %s" % (mark, tag, item["name"]), idx))
+        if not entries:
+            entries = [(tr("ps_empty"), None)]
+        self["ps_list"].setList(entries)
+        try:
+            if keep_idx >= 0 and keep_idx < len(entries):
+                self["ps_list"].moveToIndex(keep_idx)
+        except Exception:
+            pass
+
+        p_cnt = sum(1 for p in self.plugin_items if p.get("selected"))
+        s_cnt = sum(1 for s in self.skin_items if s.get("selected"))
+        self["ps_summary"].setText(tr("ps_summary_fmt") % (p_cnt, s_cnt, self.filter_mode.upper()))
+        self["key_yellow"].setText(tr("ps_filter_btn") % self.filter_mode.upper())
+
+    def toggle_current(self):
+        cur = self["ps_list"].getCurrent()
+        if not cur or cur[1] is None:
+            return
+        idx = cur[1]
+        self.visible_items[idx]["selected"] = not self.visible_items[idx]["selected"]
+        self._persist()
+        try:
+            pos = self["ps_list"].getSelectionIndex()
+        except Exception:
+            pos = idx
+        self._refresh_list(keep_idx=pos)
+
+    def toggle_all_visible(self):
+        if not self.visible_items:
+            return
+        any_unchecked = any(not item.get("selected") for item in self.visible_items)
+        target_state = True if any_unchecked else False
+        for item in self.visible_items:
+            item["selected"] = target_state
+        self._persist()
+        self._refresh_list()
+
+    def cycle_filter(self):
+        order = ("all", "plugin", "skin")
+        nxt = order[(order.index(self.filter_mode) + 1) % len(order)]
+        self.filter_mode = nxt
+        self._refresh_list()
+
+    def save_and_start_backup(self):
+        self._persist()
+        self.close("backup")
+
+    def exit_and_save(self):
+        self._persist()
+        self.close(None)
+
+
+PluginSelectorScreen = Mizou1984PluginSelectorScreen
 
 
 class Mizou1984BackupPickerScreen(Screen):
@@ -541,6 +666,7 @@ class Mizou1984MainScreen(Screen):
         entries = [
             (tr("menu_scan"), "scan"),
             (tr("menu_save"), "save"),
+            (tr("menu_plugin_selector"), "plugin_selector"),
             (tr("menu_picker"), "picker"),
             (tr("menu_restore_fast"), "restore"),
             (tr("menu_install"), "install"),
@@ -599,6 +725,8 @@ class Mizou1984MainScreen(Screen):
             self.do_scan()
         elif act == "save":
             self.do_smart_save()
+        elif act == "plugin_selector":
+            self.open_plugin_selector()
         elif act == "picker":
             self.session.open(Mizou1984BackupPickerScreen)
         elif act == "restore":
@@ -618,6 +746,14 @@ class Mizou1984MainScreen(Screen):
         elif act == "cloud_0h":
             self.do_cloud_0h_restore()
 
+    def open_plugin_selector(self):
+        self.session.openWithCallback(self._on_plugin_selector_done, Mizou1984PluginSelectorScreen)
+
+    def _on_plugin_selector_done(self, action):
+        self.refresh_ui()
+        if action == "backup":
+            self.do_smart_save()
+
     def open_setup(self):
         self.session.openWithCallback(lambda _saved: self.refresh_ui(), Mizou1984SetupScreen)
 
@@ -626,7 +762,12 @@ class Mizou1984MainScreen(Screen):
 
     def do_scan(self):
         self["op_progress"].setValue(35)
-        items = scan_system(include_channels=config.plugins.mizou1984backup.backup_bouquets.value)
+        items = scan_system(
+            include_channels=config.plugins.mizou1984backup.backup_bouquets.value,
+            include_plugins=config.plugins.mizou1984backup.backup_plugins_ext.value,
+            include_skins=config.plugins.mizou1984backup.backup_skins.value,
+            include_softcams=config.plugins.mizou1984backup.backup_softcams_full.value,
+        )
         summary = summarize_scan(items)
         self["op_progress"].setValue(100)
         cats = summary.get("by_category", {})
@@ -648,6 +789,9 @@ class Mizou1984MainScreen(Screen):
             protect_hardware=config.plugins.mizou1984backup.preserve_tuner_network.value,
             compression_format=config.plugins.mizou1984backup.compression_format.value,
             include_epg=config.plugins.mizou1984backup.safe_epg.value,
+            include_plugins=config.plugins.mizou1984backup.backup_plugins_ext.value,
+            include_skins=config.plugins.mizou1984backup.backup_skins.value,
+            include_softcams=config.plugins.mizou1984backup.backup_softcams_full.value,
         )
         if not res.get("ok"):
             self["op_progress"].setValue(0)

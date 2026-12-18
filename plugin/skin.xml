@@ -111,6 +111,24 @@
         <widget name="key_blue" position="896,506" size="200,44" font="Regular;24" foregroundColor="#f8fafc" transparent="1" />
     </screen>
 
+    <screen name="Mizou1984PluginSelectorScreen" position="center,center" size="1680,920" resolution="1920,1080" title="Plugin &amp; Skin Selector" backgroundColor="#0b1220">
+        <eLabel position="0,0" size="1680,96" backgroundColor="#111b2e" zPosition="-1" />
+        <eLabel position="0,96" size="1680,3" backgroundColor="#0284c7" zPosition="0" />
+        <widget name="ps_title" position="36,22" size="1608,52" font="Regular;34" foregroundColor="#f8fafc" transparent="1" />
+        <widget name="ps_summary" position="36,114" size="1608,48" font="Regular;23" foregroundColor="#38bdf8" backgroundColor="#162238" valign="center" />
+        <widget name="ps_list" position="36,174" size="1608,566" itemHeight="58" font="Regular;25" enableWrapAround="1" scrollbarMode="showOnDemand" backgroundColor="#0f172a" foregroundColor="#f8fafc" backgroundColorSelected="#0284c7" foregroundColorSelected="#ffffff" />
+        <widget name="ps_hint" position="36,752" size="1608,48" font="Regular;22" foregroundColor="#cbd5e1" backgroundColor="#131e33" valign="center" />
+        <eLabel position="0,816" size="1680,104" backgroundColor="#090f1b" zPosition="-1" />
+        <ePixmap pixmap="skin_default/buttons/red.png" position="44,850" size="36,36" alphatest="on" />
+        <widget name="key_red" position="92,846" size="240,44" font="Regular;24" foregroundColor="#f8fafc" transparent="1" />
+        <ePixmap pixmap="skin_default/buttons/green.png" position="360,850" size="36,36" alphatest="on" />
+        <widget name="key_green" position="408,846" size="360,44" font="Regular;24" foregroundColor="#f8fafc" transparent="1" />
+        <ePixmap pixmap="skin_default/buttons/yellow.png" position="800,850" size="36,36" alphatest="on" />
+        <widget name="key_yellow" position="848,846" size="340,44" font="Regular;24" foregroundColor="#f8fafc" transparent="1" />
+        <ePixmap pixmap="skin_default/buttons/blue.png" position="1220,850" size="36,36" alphatest="on" />
+        <widget name="key_blue" position="1268,846" size="360,44" font="Regular;24" foregroundColor="#f8fafc" transparent="1" />
+    </screen>
+
     <!-- ==================== WQHD / 4K 2560x1440 SCREENS ==================== -->
     <screen name="Mizou1984MainScreen_WQHD" position="center,center" size="2340,1280" resolution="2560,1440" title="mizou1984backup WQHD 4K" backgroundColor="#0b1220">
         <eLabel position="0,0" size="2340,152" backgroundColor="#111b2e" zPosition="-1" />
@@ -200,5 +218,23 @@
         <widget name="key_yellow" position="860,662" size="240,56" font="Regular;32" foregroundColor="#f8fafc" transparent="1" />
         <ePixmap pixmap="skin_default/buttons/blue.png" position="1130,668" size="44,44" alphatest="on" />
         <widget name="key_blue" position="1190,662" size="260,56" font="Regular;32" foregroundColor="#f8fafc" transparent="1" />
+    </screen>
+
+    <screen name="Mizou1984PluginSelectorScreen_WQHD" position="center,center" size="2240,1220" resolution="2560,1440" title="Plugin &amp; Skin Selector WQHD" backgroundColor="#0b1220">
+        <eLabel position="0,0" size="2240,128" backgroundColor="#111b2e" zPosition="-1" />
+        <eLabel position="0,128" size="2240,4" backgroundColor="#0284c7" zPosition="0" />
+        <widget name="ps_title" position="48,30" size="2144,68" font="Regular;44" foregroundColor="#f8fafc" transparent="1" />
+        <widget name="ps_summary" position="48,152" size="2144,64" font="Regular;30" foregroundColor="#38bdf8" backgroundColor="#162238" valign="center" />
+        <widget name="ps_list" position="48,232" size="2144,752" itemHeight="76" font="Regular;32" enableWrapAround="1" scrollbarMode="showOnDemand" backgroundColor="#0f172a" foregroundColor="#f8fafc" backgroundColorSelected="#0284c7" foregroundColorSelected="#ffffff" />
+        <widget name="ps_hint" position="48,1000" size="2144,64" font="Regular;28" foregroundColor="#cbd5e1" backgroundColor="#131e33" valign="center" />
+        <eLabel position="0,1084" size="2240,136" backgroundColor="#090f1b" zPosition="-1" />
+        <ePixmap pixmap="skin_default/buttons/red.png" position="56,1130" size="44,44" alphatest="on" />
+        <widget name="key_red" position="118,1124" size="300,56" font="Regular;32" foregroundColor="#f8fafc" transparent="1" />
+        <ePixmap pixmap="skin_default/buttons/green.png" position="460,1130" size="44,44" alphatest="on" />
+        <widget name="key_green" position="522,1124" size="460,56" font="Regular;32" foregroundColor="#f8fafc" transparent="1" />
+        <ePixmap pixmap="skin_default/buttons/yellow.png" position="1040,1130" size="44,44" alphatest="on" />
+        <widget name="key_yellow" position="1102,1124" size="440,56" font="Regular;32" foregroundColor="#f8fafc" transparent="1" />
+        <ePixmap pixmap="skin_default/buttons/blue.png" position="1600,1130" size="44,44" alphatest="on" />
+        <widget name="key_blue" position="1662,1124" size="500,56" font="Regular;32" foregroundColor="#f8fafc" transparent="1" />
     </screen>
 </skin>

@@ -6,11 +6,11 @@ set -e
 PLUGIN_DIR="/usr/lib/enigma2/python/Plugins/Extensions/Mizou1984Backup"
 CDN_URL="https://cdn.jsdelivr.net/gh/mizouh1984/mizou1984backup@main/plugin"
 RAW_URL="https://raw.githubusercontent.com/mizouh1984/mizou1984backup/main/plugin"
-TMP_IPK="/tmp/enigma2-plugin-extensions-mizou1984backup_1.3.7_all.ipk"
-RELEASE_IPK="https://github.com/mizouh1984/mizou1984backup/releases/latest/download/enigma2-plugin-extensions-mizou1984backup_1.3.7_all.ipk"
+TMP_IPK="/tmp/enigma2-plugin-extensions-mizou1984backup_1.4.0_all.ipk"
+RELEASE_IPK="https://github.com/mizouh1984/mizou1984backup/releases/latest/download/enigma2-plugin-extensions-mizou1984backup_1.4.0_all.ipk"
 
 echo "========================================="
-echo "  Installing mizou1984backup v1.3.7  "
+echo "  Installing mizou1984backup v1.4.0  "
 echo "========================================="
 
 if wget -q --no-check-certificate "$RELEASE_IPK" -O "$TMP_IPK" 2>/dev/null && [ -s "$TMP_IPK" ]; then

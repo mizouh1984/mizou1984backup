@@ -3,7 +3,7 @@ from __future__ import print_function
 from Components.config import config, ConfigSubsection, ConfigText, ConfigYesNo, ConfigSelection
 
 PLUGIN_NAME = "mizou1984backup"
-PLUGIN_VERSION = "1.3.7"
+PLUGIN_VERSION = "1.4.0"
 GITHUB_USER = "mizouh1984"
 GITHUB_REPO = "mizou1984backup"
 GITHUB_BRANCH = "main"
@@ -49,3 +49,6 @@ config.plugins.mizou1984backup.e2store_enabled = ConfigYesNo(default=True)
 config.plugins.mizou1984backup.e2store_repo = ConfigText(default=E2STORE_DEFAULT_REPO, fixed_size=False)
 config.plugins.mizou1984backup.cloud_worker_url = ConfigText(default=CLOUD_WORKER_URL, fixed_size=False)
 config.plugins.mizou1984backup.use_jsdelivr_cdn = ConfigYesNo(default=True)
+config.plugins.mizou1984backup.backup_plugins_ext = ConfigYesNo(default=True)
+config.plugins.mizou1984backup.backup_skins = ConfigYesNo(default=True)
+config.plugins.mizou1984backup.backup_softcams_full = ConfigYesNo(default=True)

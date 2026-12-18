@@ -4,6 +4,53 @@ import os
 import io
 import sys
 import glob
+import json
+
+EXTENSIONS_ROOT = "/usr/lib/enigma2/python/Plugins/Extensions"
+SKINS_ROOT = "/usr/share/enigma2"
+SELECTION_STATE_PATH = "/etc/enigma2/mizou1984_selection.json"
+
+SYSTEM_CORE_PLUGINS = (
+    "MediaPlayer",
+    "PicturePlayer",
+    "GraphMultiEPG",
+    "CutListEditor",
+    "DVDPlayer",
+    "PictureCenterFS",
+    "SocketMMI",
+    "WebInterface",
+    "Hotplug",
+    "SoftwareManager",
+    "Satfinder",
+    "DiseqcTester",
+    "PositionerSetup",
+    "TempFanControl",
+    "Mizou1984Backup",
+)
+
+SYSTEM_NON_SKIN_DIRS = (
+    "display",
+    "countries",
+    "menu",
+    "rc_models",
+    "spinner",
+    "po",
+    "icons",
+    "keymaps",
+    "defaults",
+    "meta",
+)
+
+SYSTEM_CORE_SKINS = ("skin_default", "display")
+
+SOFTCAM_BIN_PREFIXES = (
+    "oscam",
+    "ncam",
+    "cccam",
+    "wicardd",
+    "doscam",
+    "gbox",
+)
 
 SCAN_RULES = [
     {
@@ -20,15 +67,22 @@ SCAN_RULES = [
     },
     {
         "id": "ncam_cccam",
-        "name": "NCam, CCcam & SoftCam Scripts",
+        "name": "SoftCam Complete (Binaries + Scripts + Configs)",
         "category": "softcam",
         "paths": [
+            "/usr/bin/oscam*",
+            "/usr/bin/ncam*",
+            "/usr/bin/cccam*",
+            "/usr/bin/wicardd*",
+            "/usr/bin/doscam*",
+            "/usr/bin/gbox*",
             "/etc/CCcam.cfg",
             "/etc/CCcam.prio",
             "/var/etc/CCcam.cfg",
             "/etc/init.d/softcam*",
             "/etc/init.d/cardserver*",
             "/usr/camscript/",
+            "/usr/emu_scripts/",
             "/etc/emu/"
         ]
     },
@@ -142,11 +196,32 @@ SCAN_RULES = [
             "/etc/enigma2/lamedb*",
             "/etc/enigma2/userbouquet.*"
         ]
+    },
+    {
+        "id": "plugins_dynamic",
+        "name": "Installed Extensions (PluginSelector)",
+        "category": "plugin_ext",
+        "paths": [
+            "/usr/lib/enigma2/python/Plugins/Extensions/"
+        ]
+    },
+    {
+        "id": "skins_components",
+        "name": "Enigma2 Skins, Renderers & Converters",
+        "category": "skin",
+        "paths": [
+            "/usr/share/enigma2/",
+            "/usr/lib/enigma2/python/Components/Renderer/",
+            "/usr/lib/enigma2/python/Components/Converter/",
+            "/etc/enigma2/skin_user*.xml"
+        ]
     }
 ]
 
 KNOWN_EXTRA_KEY_PATTERNS = [
     "/etc/enigma2/*",
+    "/etc/enigma2/skin_user*.xml",
+    "/etc/enigma2/skin_*.xml",
     "/etc/tuxbox/*.xml",
     "/etc/tuxbox/config/*",
     "/etc/tuxbox/config/*/*",
@@ -163,6 +238,7 @@ KNOWN_EXTRA_KEY_PATTERNS = [
     "/etc/init.d/softcam*",
     "/etc/init.d/cardserver*",
     "/usr/camscript/*",
+    "/usr/emu_scripts/*",
     "/etc/network/*",
     "/etc/network/*/*",
     "/etc/wpa_supplicant*.conf",
@@ -179,19 +255,20 @@ KNOWN_EXTRA_KEY_PATTERNS = [
 ]
 
 FULL_SCAN_FOLDERS = [
-    ("/etc/tuxbox/config", "SoftCam / Keys / Servers", "softcam"),
-    ("/var/tuxbox/config", "SoftCam / Keys / Servers", "softcam"),
-    ("/usr/keys", "SoftCam / Keys / Servers", "softcam"),
-    ("/var/keys", "SoftCam / Keys / Servers", "softcam"),
-    ("/etc/emu", "SoftCam / Keys / Servers", "softcam"),
-    ("/usr/camscript", "SoftCam / Keys / Servers", "softcam"),
+    ("/etc/tuxbox/config", "SoftCam Configs (/etc/tuxbox/config)", "softcam"),
+    ("/var/tuxbox/config", "SoftCam Configs (/var/tuxbox/config)", "softcam"),
+    ("/usr/keys", "SoftCam Keys (/usr/keys)", "softcam"),
+    ("/var/keys", "SoftCam Keys (/var/keys)", "softcam"),
+    ("/etc/emu", "SoftCam Scripts (/etc/emu)", "softcam"),
+    ("/usr/camscript", "SoftCam Scripts (/usr/camscript)", "softcam"),
+    ("/usr/emu_scripts", "SoftCam Scripts (/usr/emu_scripts)", "softcam"),
     ("/etc/network", "Network & WiFi Config", "network"),
     ("/etc/samba", "Samba Passwords & Shares", "password"),
     ("/etc/dropbear", "SSH / Dropbear Keys", "password"),
     ("/etc/ssh", "SSH Keys & Config", "password"),
 ]
 
-MAX_SCAN_FILE_BYTES = 5 * 1024 * 1024
+MAX_SCAN_FILE_BYTES = 25 * 1024 * 1024
 SKIP_FILENAMES = (
     "epg.dat",
     "settings.bak_mizou",
@@ -207,6 +284,106 @@ def _safe_read_text(path):
             return f.read()
     except Exception:
         return ""
+
+
+def load_backup_selection():
+    if os.path.isfile(SELECTION_STATE_PATH):
+        try:
+            with io.open(SELECTION_STATE_PATH, "r", encoding="utf-8", errors="ignore") as f:
+                data = json.loads(f.read())
+            if isinstance(data, dict):
+                return {
+                    "plugins": data.get("plugins", {}),
+                    "skins": data.get("skins", {}),
+                    "include_skin_extras": data.get("include_skin_extras", True),
+                }
+        except Exception:
+            pass
+    return {"plugins": {}, "skins": {}, "include_skin_extras": True}
+
+
+def save_backup_selection(plugins_map, skins_map, include_skin_extras=True):
+    try:
+        parent = os.path.dirname(SELECTION_STATE_PATH)
+        if not os.path.isdir(parent):
+            os.makedirs(parent)
+        payload = {
+            "plugins": dict(plugins_map or {}),
+            "skins": dict(skins_map or {}),
+            "include_skin_extras": bool(include_skin_extras),
+        }
+        with io.open(SELECTION_STATE_PATH, "w", encoding="utf-8") as f:
+            f.write(json.dumps(payload, indent=2))
+        return True
+    except Exception:
+        return False
+
+
+def discover_installed_plugins():
+    """
+    Dynamically scans /usr/lib/enigma2/python/Plugins/Extensions/ for installed plugins.
+    Core system plugins (MediaPlayer, PicturePlayer, GraphMultiEPG...) default to unchecked (False).
+    """
+    saved = load_backup_selection().get("plugins", {})
+    items = []
+    if not os.path.isdir(EXTENSIONS_ROOT):
+        return items
+    for name in sorted(os.listdir(EXTENSIONS_ROOT), key=lambda s: s.lower()):
+        if name.startswith(".") or name == "__pycache__":
+            continue
+        full_path = os.path.join(EXTENSIONS_ROOT, name)
+        if not os.path.isdir(full_path):
+            continue
+        is_system = name in SYSTEM_CORE_PLUGINS
+        if name in saved:
+            selected = bool(saved[name])
+        else:
+            selected = not is_system
+        items.append({
+            "name": name,
+            "path": full_path,
+            "kind": "plugin",
+            "is_system": is_system,
+            "selected": selected,
+        })
+    return items
+
+
+def discover_installed_skins():
+    """
+    Dynamically scans /usr/share/enigma2/ for installed Enigma2 Skins.
+    Excludes non-skin resource dirs and defaults skin_default to False unless chosen.
+    """
+    saved = load_backup_selection().get("skins", {})
+    items = []
+    if not os.path.isdir(SKINS_ROOT):
+        return items
+    for name in sorted(os.listdir(SKINS_ROOT), key=lambda s: s.lower()):
+        if name.startswith(".") or name in SYSTEM_NON_SKIN_DIRS:
+            continue
+        full_path = os.path.join(SKINS_ROOT, name)
+        if not os.path.isdir(full_path):
+            continue
+        has_skin_xml = (
+            os.path.isfile(os.path.join(full_path, "skin.xml"))
+            or os.path.isfile(os.path.join(full_path, "skin_default.xml"))
+            or any(fn.endswith(".xml") for fn in os.listdir(full_path))
+        )
+        if not has_skin_xml:
+            continue
+        is_system = name in SYSTEM_CORE_SKINS
+        if name in saved:
+            selected = bool(saved[name])
+        else:
+            selected = not is_system
+        items.append({
+            "name": name,
+            "path": full_path,
+            "kind": "skin",
+            "is_system": is_system,
+            "selected": selected,
+        })
+    return items
 
 
 def detect_image_info():
@@ -288,7 +465,8 @@ def _should_skip_file(fpath):
 
 def _collect_dir(dir_path):
     found = []
-    for root, _dirs, files in os.walk(dir_path, followlinks=True):
+    for root, dirs, files in os.walk(dir_path, followlinks=True):
+        dirs[:] = [d for d in dirs if d != "__pycache__"]
         for fname in files:
             full_path = os.path.join(root, fname)
             if os.path.isfile(full_path) and not _should_skip_file(full_path):
@@ -306,8 +484,16 @@ def _classify_path(path):
         return "network"
     if any(tok in low for tok in ("/etc/enigma2/settings", "unicable.xml", "satellites.xml", "terrestrial.xml", "cables.xml", "timezone.xml", "timers.xml", "autotimer.xml")):
         return "tuner"
-    if any(tok in low for tok in ("oscam", "ncam", "cccam", "softcam", "wicard", "gcam", "newcamd", "mg_cfg", "tuxbox/config", "/keys/", "camscript", "cardserver")):
+    if any(tok in low for tok in (
+        "oscam", "ncam", "cccam", "softcam", "wicard", "doscam", "gbox",
+        "gcam", "newcamd", "mg_cfg", "tuxbox/config", "/keys/",
+        "camscript", "emu_scripts", "cardserver",
+    )):
         return "softcam"
+    if "/usr/share/enigma2/" in low or "/components/renderer/" in low or "/components/converter/" in low or "/usr/share/fonts/" in low or "skin_user" in low:
+        return "skin"
+    if "/plugins/extensions/" in low:
+        return "plugin_ext"
     if any(tok in low for tok in ("estalker", "e-stalker", "portal")):
         return "portal"
     if any(tok in low for tok in ("xtream", "xklass", "jedi", "bouquetmaker", "playlist", ".m3u")):
@@ -319,8 +505,50 @@ def _classify_path(path):
     return "plugin_config"
 
 
+def _collect_softcam_complete():
+    """
+    Collects ALL 4 SoftCam components:
+    1. Binaries (/usr/bin/ starting with oscam, ncam, cccam, wicardd, doscam, gbox)
+    2. Configs (/etc/tuxbox/config/, /etc/CCcam.cfg, /usr/keys/)
+    3. Start/Stop Scripts (/etc/init.d/softcam*, /etc/init.d/cardserver*, /usr/camscript/, /usr/emu_scripts/)
+    """
+    found = []
+    # 1. Binaries in /usr/bin and /usr/bin/cam
+    for bin_dir in ("/usr/bin", "/usr/bin/cam"):
+        if os.path.isdir(bin_dir):
+            try:
+                for fname in sorted(os.listdir(bin_dir)):
+                    low = fname.lower()
+                    if any(low.startswith(pref) for pref in SOFTCAM_BIN_PREFIXES):
+                        fpath = os.path.join(bin_dir, fname)
+                        if os.path.isfile(fpath) and not _should_skip_file(fpath):
+                            found.append((fpath, "SoftCam Binary (/usr/bin)"))
+            except Exception:
+                pass
+
+    # 2. Configs & Keys
+    for cfg_dir in ("/etc/tuxbox/config", "/var/tuxbox/config", "/usr/keys", "/var/keys", "/etc/oscam"):
+        if os.path.isdir(cfg_dir):
+            for fpath in _collect_dir(cfg_dir):
+                found.append((fpath, "SoftCam Config & Keys"))
+    for single_cfg in ("/etc/CCcam.cfg", "/etc/CCcam.prio", "/var/etc/CCcam.cfg"):
+        if os.path.isfile(single_cfg):
+            found.append((single_cfg, "CCcam Config"))
+
+    # 3. Startup / Stop Scripts
+    for pat in ("/etc/init.d/softcam*", "/etc/init.d/cardserver*"):
+        for fpath in glob.glob(pat):
+            if os.path.isfile(fpath):
+                found.append((fpath, "SoftCam Startup Script (init.d)"))
+    for script_dir in ("/usr/camscript", "/usr/emu_scripts", "/etc/emu"):
+        if os.path.isdir(script_dir):
+            for fpath in _collect_dir(script_dir):
+                found.append((fpath, "SoftCam Script"))
+    return found
+
+
 def _scan_plugin_extension_keys():
-    ext_root = "/usr/lib/enigma2/python/Plugins/Extensions"
+    ext_root = EXTENSIONS_ROOT
     found = []
     if not os.path.isdir(ext_root):
         return found
@@ -344,13 +572,14 @@ def _scan_plugin_extension_keys():
     return found
 
 
-def scan_system(include_channels=True):
+def scan_system(include_channels=True, include_plugins=True, include_skins=True, include_softcams=True):
     """
     Python 3 compatible full Enigma2 receiver scanner (following symlinks):
     - Tuner & Satellite configs (/etc/enigma2/settings, unicable.xml, satellites.xml)
     - Network & WiFi credentials (/etc/network/*, wpa_supplicant, automounts.xml)
     - Root/Samba/SSH passwords (/etc/shadow, passwd, dropbear, samba)
-    - Softcams, Servers & Keys (oscam.server, ncam.server, CCcam.cfg, SoftCam.Key)
+    - Complete 4-part Softcams (binaries /usr/bin, configs, keys, init.d/camscript/emu_scripts)
+    - Selected Plugins/Extensions via PluginSelectorScreen + Skins & Renderers/Converters/Fonts
     - ALL API keys, IPTV playlists, Stalker portals, plugin configs & bouquets
     (epg.dat is handled separately via Safe EPG Snapshot so it never corrupts)
     """
@@ -380,11 +609,14 @@ def scan_system(include_channels=True):
             "size": sz,
         })
 
+    # Dynamic rules (skipping bulk Extensions/ and /usr/share/enigma2/ which use PluginSelector)
     for rule in SCAN_RULES:
         category = rule.get("category", "plugin_config")
         if not include_channels and category == "channels":
             continue
-        if category == "epg":
+        if category in ("epg", "plugin_ext", "skin"):
+            continue
+        if not include_softcams and category == "softcam":
             continue
         rule_name = rule.get("name", "Custom")
         for pattern in rule.get("paths", []):
@@ -396,7 +628,39 @@ def scan_system(include_channels=True):
                 elif os.path.isfile(path):
                     _add_file(path, rule_name, category)
 
+    # Selected Plugins from Extensions/ (ONLY True selections from PluginSelectorScreen!)
+    if include_plugins:
+        for plug in discover_installed_plugins():
+            if plug.get("selected"):
+                for fpath in _collect_dir(plug["path"]):
+                    _add_file(fpath, "Plugin: %s" % plug["name"], "plugin_ext")
+
+    # Selected Skins + Renderers + Converters + Fonts + skin_user.xml
+    if include_skins:
+        for sk in discover_installed_skins():
+            if sk.get("selected"):
+                for fpath in _collect_dir(sk["path"]):
+                    _add_file(fpath, "Skin: %s" % sk["name"], "skin")
+        for comp_dir, cname in (
+            ("/usr/lib/enigma2/python/Components/Renderer", "Skin Renderer"),
+            ("/usr/lib/enigma2/python/Components/Converter", "Skin Converter"),
+            ("/usr/share/fonts", "Skin Fonts"),
+        ):
+            if os.path.isdir(comp_dir):
+                for fpath in _collect_dir(comp_dir):
+                    _add_file(fpath, cname, "skin")
+        for sk_pat in ("/etc/enigma2/skin_user*.xml", "/etc/enigma2/skin_*.xml"):
+            for fpath in glob.glob(sk_pat):
+                _add_file(fpath, "User Skin XML", "skin")
+
+    # Complete 4-Part Softcams (Binaries + Configs + Scripts)
+    if include_softcams:
+        for fpath, rname in _collect_softcam_complete():
+            _add_file(fpath, rname, "softcam")
+
     for folder, rname, rcat in FULL_SCAN_FOLDERS:
+        if not include_softcams and rcat == "softcam":
+            continue
         if os.path.isdir(folder):
             for fpath in _collect_dir(folder):
                 _add_file(fpath, rname, rcat)
