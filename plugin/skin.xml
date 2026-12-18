@@ -29,8 +29,8 @@
         <ePixmap pixmap="skin_default/buttons/blue.png" position="940,888" size="36,36" alphatest="on" />
         <widget name="key_blue" position="986,884" size="280,44" font="Regular;24" foregroundColor="#f8fafc" transparent="1" />
 
-        <eLabel position="1290,876" size="434,60" backgroundColor="#0284c7" zPosition="0" />
-        <widget name="key_autoupdate" position="1302,884" size="410,44" font="Regular;23" halign="center" valign="center" foregroundColor="#ffffff" backgroundColor="#0284c7" transparent="1" zPosition="1" />
+        <eLabel position="1290,876" size="434,60" backgroundColor="#162238" zPosition="0" />
+        <widget name="key_autoupdate" position="1302,884" size="410,44" font="Regular;23" halign="center" valign="center" foregroundColor="#cbd5e1" backgroundColor="#162238" transparent="1" zPosition="1" />
     </screen>
 
     <screen name="Mizou1984BackupPickerScreen" position="center,center" size="1760,960" resolution="1920,1080" title="Select Backup &amp; Info" backgroundColor="#0b1220">
@@ -135,8 +135,8 @@
         <widget name="key_yellow" position="870,1184" size="340,56" font="Regular;32" foregroundColor="#f8fafc" transparent="1" />
         <ePixmap pixmap="skin_default/buttons/blue.png" position="1240,1190" size="44,44" alphatest="on" />
         <widget name="key_blue" position="1300,1184" size="380,56" font="Regular;32" foregroundColor="#f8fafc" transparent="1" />
-        <eLabel position="1720,1170" size="572,80" backgroundColor="#0284c7" zPosition="0" />
-        <widget name="key_autoupdate" position="1736,1184" size="540,56" font="Regular;30" halign="center" valign="center" foregroundColor="#ffffff" backgroundColor="#0284c7" transparent="1" zPosition="1" />
+        <eLabel position="1720,1170" size="572,80" backgroundColor="#162238" zPosition="0" />
+        <widget name="key_autoupdate" position="1736,1184" size="540,56" font="Regular;30" halign="center" valign="center" foregroundColor="#cbd5e1" backgroundColor="#162238" transparent="1" zPosition="1" />
     </screen>
 
     <screen name="Mizou1984BackupPickerScreen_WQHD" position="center,center" size="2340,1280" resolution="2560,1440" title="Select Backup &amp; Info WQHD" backgroundColor="#0b1220">

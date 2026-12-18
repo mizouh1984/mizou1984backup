@@ -499,17 +499,32 @@ class Mizou1984MainScreen(Screen):
                 "cancel": self.close,
                 "red": self.close,
                 "green": self.do_smart_save,
-                "yellow": self.do_instant_restore,
-                "blue": self.do_install_favorites,
+                "yellow": self.do_install_favorites,
+                "blue": self.do_check_update,
                 "0": self.do_check_update,
                 "info": self.open_logs,
                 "menu": self.open_setup,
             },
             -1,
         )
+        self._update_prompt_shown = False
         self.refresh_ui()
         if config.plugins.mizou1984backup.auto_update.value:
-            self.onLayoutFinish.append(self.silent_update_notice)
+            self.onLayoutFinish.append(self._schedule_startup_update_check)
+
+    def _schedule_startup_update_check(self):
+        if eTimer is not None:
+            try:
+                self._autoupdate_timer = eTimer()
+                try:
+                    self._autoupdate_timer.callback.append(self.silent_update_notice)
+                except Exception:
+                    self._autoupdate_timer_conn = self._autoupdate_timer.timeout.connect(self.silent_update_notice)
+                self._autoupdate_timer.start(180, True)
+                return
+            except Exception:
+                pass
+        self.silent_update_notice()
 
     def refresh_ui(self):
         bdir = resolve_backup_dir(config.plugins.mizou1984backup.backup_dir.value)
@@ -564,9 +579,16 @@ class Mizou1984MainScreen(Screen):
         ) % (PLUGIN_VERSION, short_device_id(), get_device_id(), latest, latest_meta, len(archives), len(load_favorite_plugins()))
 
     def silent_update_notice(self):
+        if getattr(self, "_update_prompt_shown", False):
+            return
         info = check_for_update()
         if info.get("ok") and info.get("has_update"):
-            self["version_label"].setText("v%s -> v%s (%s)" % (PLUGIN_VERSION, info["remote_version"], info.get("mirror", "CDN")))
+            self._update_prompt_shown = True
+            self._pending_update = info
+            self["version_label"].setText("v%s -> v%s (%s)" % (PLUGIN_VERSION, info["remote_version"], info.get("mirror", "GitHub")))
+            prompt = tr("update_available") % (info["remote_version"], info.get("mirror", "GitHub"), info.get("changelog", ""))
+            self["detail_box"].setText(prompt)
+            self.session.openWithCallback(self._confirm_update, MessageBox, prompt, MessageBox.TYPE_YESNO)
 
     def run_selected(self):
         cur = self["menu_list"].getCurrent()
@@ -696,15 +718,23 @@ class Mizou1984MainScreen(Screen):
         )
 
     def do_check_update(self):
+        self["op_progress"].setValue(35)
         info = check_for_update()
         if not info.get("ok"):
-            self["detail_box"].setText("Update Error: %s" % info.get("error"))
+            self["op_progress"].setValue(0)
+            err_msg = "Update Error: %s" % info.get("error")
+            self["detail_box"].setText(err_msg)
+            self.session.open(MessageBox, err_msg, MessageBox.TYPE_ERROR)
             return
+        self["op_progress"].setValue(100)
         if not info.get("has_update"):
-            self["detail_box"].setText(tr("update_up_to_date") % (info["current_version"], info.get("mirror", "GitHub")))
+            up_msg = tr("update_up_to_date") % (info["current_version"], info.get("mirror", "GitHub"))
+            self["detail_box"].setText(up_msg)
+            self.session.open(MessageBox, up_msg, MessageBox.TYPE_INFO)
             return
         self._pending_update = info
-        prompt = tr("update_available") % (info["remote_version"], info.get("mirror", "CDN"), info.get("changelog", ""))
+        prompt = tr("update_available") % (info["remote_version"], info.get("mirror", "GitHub"), info.get("changelog", ""))
+        self["detail_box"].setText(prompt)
         self.session.openWithCallback(self._confirm_update, MessageBox, prompt, MessageBox.TYPE_YESNO)
 
     def _confirm_update(self, answer):

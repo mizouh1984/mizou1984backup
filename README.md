@@ -1,10 +1,10 @@
-# mizou1984backup (v1.3.6) — E2Store Edition
+# mizou1984backup (v1.3.7) — E2Store Edition
 
 إضافة احترافية متكاملة لأجهزة **Enigma2** متوافقة تماماً مع **Python 3.x** (OpenATV 7.x، OpenPLi 9، OpenBH 5.x، Pure2، Egami) و **Python 2.7**.
 
 ---
 
-## المميزات الجديدة والحصرية (v1.3.6)
+## المميزات الجديدة والحصرية (v1.3.7)
 
 1. **توافق كامل مع Python 3 ومنع الشاشة الخضراء (Crash-Proof)**:
    - معالجة ترميز UTF-8 الصارمة في قراءة وكتابة ملفات الإعدادات، وفحص آمن لواجهات Enigma2 دون دوال قديمة مسببة للانهيار.
@@ -38,5 +38,5 @@ wget -q "--no-check-certificate" https://raw.githubusercontent.com/mizouh1984/mi
 أو عبر ملف `.ipk`:
 
 ```sh
-opkg install --force-reinstall --force-overwrite /tmp/enigma2-plugin-extensions-mizou1984backup_1.3.6_all.ipk
+opkg install --force-reinstall --force-overwrite /tmp/enigma2-plugin-extensions-mizou1984backup_1.3.7_all.ipk
 ```

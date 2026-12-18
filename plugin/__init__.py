@@ -3,7 +3,7 @@ from __future__ import print_function
 from Components.config import config, ConfigSubsection, ConfigText, ConfigYesNo, ConfigSelection
 
 PLUGIN_NAME = "mizou1984backup"
-PLUGIN_VERSION = "1.3.6"
+PLUGIN_VERSION = "1.3.7"
 GITHUB_USER = "mizouh1984"
 GITHUB_REPO = "mizou1984backup"
 GITHUB_BRANCH = "main"

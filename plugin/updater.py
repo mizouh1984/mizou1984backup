@@ -1,8 +1,10 @@
 # -*- coding: utf-8 -*-
 from __future__ import print_function
 import os
+import re
 import json
 import ssl
+import time
 import subprocess
 
 try:
@@ -20,17 +22,14 @@ from . import (
 
 
 def _parse_version(ver_str):
-    parts = []
-    for chunk in str(ver_str).strip().lstrip("v").split("."):
-        try:
-            parts.append(int(chunk))
-        except Exception:
-            parts.append(0)
-    return tuple(parts)
+    nums = re.findall(r"\d+", str(ver_str))
+    if not nums:
+        return (0,)
+    return tuple(int(n) for n in nums)
 
 
-def _http_get(url, timeout=8):
-    req = Request(url, headers={"User-Agent": "mizou1984backup-enigma2"})
+def _http_get(url, timeout=10):
+    req = Request(url, headers={"User-Agent": "mizou1984backup-enigma2", "Cache-Control": "no-cache"})
     ctx = ssl._create_unverified_context() if hasattr(ssl, "_create_unverified_context") else None
     if ctx is not None:
         resp = urlopen(req, timeout=timeout, context=ctx)
@@ -41,21 +40,14 @@ def _http_get(url, timeout=8):
 
 def check_for_update():
     """
-    Checks jsDelivr CDN mirror first (if enabled) and falls back seamlessly
-    to GitHub Raw version.json.
+    Checks GitHub Raw version.json first (cache-busted so new releases appear immediately)
+    and falls back to jsDelivr CDN mirror if unreachable.
     """
-    prefer_cdn = True
-    try:
-        prefer_cdn = config.plugins.mizou1984backup.use_jsdelivr_cdn.value
-    except Exception:
-        pass
-
+    bust = int(time.time())
     urls = [
-        ("jsDelivr CDN", VERSION_CDN_URL),
-        ("GitHub Raw", VERSION_JSON_URL),
+        ("GitHub Raw", "%s?t=%d" % (VERSION_JSON_URL, bust)),
+        ("jsDelivr CDN", "%s?t=%d" % (VERSION_CDN_URL, bust)),
     ]
-    if not prefer_cdn:
-        urls.reverse()
 
     last_err = ""
     for label, target_url in urls:
@@ -95,9 +87,10 @@ def apply_update(update_info):
     ipk_url = update_info.get("ipk_url")
     install_sh = update_info.get("install_sh_url")
     tmp_ipk = "/tmp/mizou1984backup_update.ipk"
+    last_err = None
 
-    try:
-        if ipk_url:
+    if ipk_url:
+        try:
             data = _http_get(ipk_url, timeout=25)
             with open(tmp_ipk, "wb") as f:
                 f.write(data)
@@ -105,10 +98,20 @@ def apply_update(update_info):
             if os.path.isfile(tmp_ipk):
                 os.remove(tmp_ipk)
             return {"ok": True, "version": update_info.get("remote_version")}
-        elif install_sh:
+        except Exception as err:
+            last_err = err
+            if os.path.isfile(tmp_ipk):
+                try:
+                    os.remove(tmp_ipk)
+                except Exception:
+                    pass
+
+    if install_sh:
+        try:
             cmd = 'wget -q --no-check-certificate "%s" -O - | /bin/sh' % install_sh
             subprocess.check_call(["/bin/sh", "-c", cmd])
             return {"ok": True, "version": update_info.get("remote_version")}
-        return {"ok": False, "error": "No update package URL provided."}
-    except Exception as err:
-        return {"ok": False, "error": str(err)}
+        except Exception as err:
+            last_err = err
+
+    return {"ok": False, "error": str(last_err or "No update package URL provided.")}

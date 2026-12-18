@@ -3,7 +3,7 @@
 set -e
 
 PKG_NAME="enigma2-plugin-extensions-mizou1984backup"
-VERSION="1.3.6"
+VERSION="1.3.7"
 ARCH="all"
 IPK_FILE="${PKG_NAME}_${VERSION}_${ARCH}.ipk"
 
