@@ -8,7 +8,7 @@ import time
 from Components.config import config
 from . import PLUGIN_VERSION, GITHUB_USER, GITHUB_REPO, GITHUB_BRANCH, CLOUD_WORKER_URL
 from .backup_engine import resolve_backup_dir, list_backups, append_log
-from .cloud_vault import get_device_id, short_device_id
+from .cloud_vault import get_device_id, short_device_id, _normalize_worker_url
 
 
 def sync_with_e2store(backup_dir=None):
@@ -19,7 +19,7 @@ def sync_with_e2store(backup_dir=None):
     """
     target_dir = resolve_backup_dir(backup_dir)
     repo = config.plugins.mizou1984backup.e2store_repo.value.strip() or "mizouh1984/E2Store"
-    worker_url = config.plugins.mizou1984backup.cloud_worker_url.value.strip() or CLOUD_WORKER_URL
+    worker_url = _normalize_worker_url(config.plugins.mizou1984backup.cloud_worker_url.value)
 
     jsdelivr_url = "https://cdn.jsdelivr.net/gh/%s@%s/e2store_backups.json" % (repo, GITHUB_BRANCH)
     github_raw_url = "https://raw.githubusercontent.com/%s/%s/e2store_backups.json" % (repo, GITHUB_BRANCH)

@@ -12,19 +12,16 @@ from Components.MenuList import MenuList
 from Components.ProgressBar import ProgressBar
 from Components.ConfigList import ConfigListScreen
 from Components.config import config, getConfigListEntry
-from enigma import getDesktop
+try:
+    from enigma import getDesktop, eTimer
+except Exception:
+    from enigma import getDesktop
+    eTimer = None
 
 try:
     from Tools import Notifications
 except Exception:
     Notifications = None
-
-try:
-    from Screens.InputBox import InputBox
-    from Components.Input import Input
-except Exception:
-    InputBox = None
-    Input = None
 
 try:
     from Screens.VirtualKeyBoard import VirtualKeyBoard
@@ -47,12 +44,15 @@ from .installer import load_favorite_plugins, BatchPluginInstaller
 from .updater import check_for_update, apply_update
 from .e2store_sync import sync_with_e2store
 from .cloud_vault import (
+    _normalize_worker_url,
     get_device_id,
     short_device_id,
     upload_encrypted_backup,
     check_cloud_backup,
     restore_from_cloud,
 )
+
+_ACTIVE_CLOUD_TIMERS = []
 
 
 def _smart_notify(session, text, kind="info"):
@@ -96,6 +96,100 @@ def _load_screen_skin(screen_name):
                 raw_skin = raw_skin.replace('name="%s"' % target_name, 'name="%s"' % screen_name, 1)
             return raw_skin
     return '<screen name="%s" position="center,center" size="1100,640" title="mizou1984backup"></screen>' % screen_name
+
+
+class Mizou1984PinScreen(Screen):
+    """
+    Native Enigma2 remote-friendly 0-9 PIN entry dialog.
+    Replaces InputBox(type=Input.PIN) which can silently close empty on OpenATV/OpenPLi/OpenBH.
+    """
+    skin = _load_screen_skin("Mizou1984PinScreen")
+
+    def __init__(self, session, prompt_text=""):
+        Screen.__init__(self, session)
+        self.session = session
+        self.pin_value = ""
+
+        self["pin_title"] = Label(tr("pin_screen_title"))
+        self["pin_prompt"] = Label(prompt_text or tr("cloud_pin_upload_prompt"))
+        self["pin_display"] = Label("- - - -")
+        self["pin_error"] = Label("")
+        self["pin_hint"] = Label(tr("pin_hint"))
+        self["key_red"] = Label(tr("key_back"))
+        self["key_green"] = Label(tr("pin_key_confirm"))
+        self["key_yellow"] = Label(tr("pin_key_del"))
+        self["key_blue"] = Label(tr("pin_kbd_btn"))
+
+        self["actions"] = ActionMap(
+            ["OkCancelActions", "ColorActions", "NumberActions", "DirectionActions"],
+            {
+                "ok": self._confirm,
+                "green": self._confirm,
+                "cancel": self._cancel,
+                "red": self._cancel,
+                "yellow": self._backspace,
+                "left": self._backspace,
+                "blue": self._open_vkbd,
+                "0": lambda: self._add_digit("0"),
+                "1": lambda: self._add_digit("1"),
+                "2": lambda: self._add_digit("2"),
+                "3": lambda: self._add_digit("3"),
+                "4": lambda: self._add_digit("4"),
+                "5": lambda: self._add_digit("5"),
+                "6": lambda: self._add_digit("6"),
+                "7": lambda: self._add_digit("7"),
+                "8": lambda: self._add_digit("8"),
+                "9": lambda: self._add_digit("9"),
+            },
+            -1,
+        )
+        self._refresh_display()
+
+    def _refresh_display(self):
+        if self.pin_value:
+            masked = " ".join(["*"] * len(self.pin_value))
+            self["pin_display"].setText(tr("pin_digits_fmt") % (masked, len(self.pin_value)))
+        else:
+            self["pin_display"].setText("- - - -")
+
+    def _add_digit(self, ch):
+        if len(self.pin_value) < 16:
+            self.pin_value += ch
+            self["pin_error"].setText("")
+            self._refresh_display()
+
+    def _backspace(self):
+        if self.pin_value:
+            self.pin_value = self.pin_value[:-1]
+            self["pin_error"].setText("")
+            self._refresh_display()
+
+    def _open_vkbd(self):
+        if VirtualKeyBoard is not None:
+            self.session.openWithCallback(
+                self._on_vkbd_done,
+                VirtualKeyBoard,
+                title=tr("pin_screen_title"),
+                text=self.pin_value,
+            )
+
+    def _on_vkbd_done(self, text):
+        if text is not None:
+            clean = str(text).strip()
+            if clean:
+                self.pin_value = clean[:16]
+                self["pin_error"].setText("")
+                self._refresh_display()
+
+    def _confirm(self):
+        clean = self.pin_value.strip()
+        if len(clean) < 4:
+            self["pin_error"].setText(tr("cloud_pin_short"))
+            return
+        self.close(clean)
+
+    def _cancel(self):
+        self.close(None)
 
 
 class Mizou1984LogScreen(Screen):
@@ -627,12 +721,7 @@ class Mizou1984MainScreen(Screen):
                 self.session.open(MessageBox, "Update failed: %s" % res.get("error"), MessageBox.TYPE_ERROR)
 
     def _prompt_pin(self, title_text, callback):
-        if InputBox is not None and Input is not None:
-            self.session.openWithCallback(callback, InputBox, title=title_text, windowTitle="Cloud Vault PIN", text="", type=Input.PIN)
-        elif VirtualKeyBoard is not None:
-            self.session.openWithCallback(callback, VirtualKeyBoard, title=title_text, text="")
-        else:
-            self.session.open(MessageBox, "InputBox unavailable on this image", MessageBox.TYPE_ERROR)
+        self.session.openWithCallback(callback, Mizou1984PinScreen, prompt_text=title_text)
 
     def do_cloud_upload(self):
         bdir = config.plugins.mizou1984backup.backup_dir.value
@@ -642,23 +731,44 @@ class Mizou1984MainScreen(Screen):
             self.do_smart_save()
             archives = list_backups(bdir)
             if not archives:
+                self.session.open(MessageBox, tr("notify_save_fail") % "No local backup created", MessageBox.TYPE_ERROR)
                 return
         self._pending_cloud_archive = archives[0]
         self._prompt_pin(tr("cloud_pin_upload_prompt"), self._on_upload_pin_entered)
 
     def _on_upload_pin_entered(self, pin):
-        if not pin:
+        if pin is None or not str(pin).strip():
+            self["op_progress"].setValue(0)
+            self["detail_box"].setText(tr("pin_cancelled"))
             return
-        if len(str(pin).strip()) < 4:
+        clean_pin = str(pin).strip()
+        if len(clean_pin) < 4:
             self.session.open(MessageBox, tr("cloud_pin_short"), MessageBox.TYPE_ERROR)
             return
+
         self["op_progress"].setValue(45)
-        worker_url = config.plugins.mizou1984backup.cloud_worker_url.value.strip() or CLOUD_WORKER_URL
+        self["detail_box"].setText(tr("cloud_uploading_wait"))
+
+        if eTimer is not None:
+            try:
+                self._cloud_timer = eTimer()
+                try:
+                    self._cloud_timer.callback.append(lambda: self._execute_cloud_upload(clean_pin))
+                except Exception:
+                    self._cloud_timer_conn = self._cloud_timer.timeout.connect(lambda: self._execute_cloud_upload(clean_pin))
+                self._cloud_timer.start(60, True)
+                return
+            except Exception:
+                pass
+        self._execute_cloud_upload(clean_pin)
+
+    def _execute_cloud_upload(self, clean_pin):
+        worker_url = _normalize_worker_url(config.plugins.mizou1984backup.cloud_worker_url.value)
         arch = getattr(self, "_pending_cloud_archive", None)
         res = upload_encrypted_backup(
             worker_url=worker_url,
             archive_path=arch["path"] if arch else None,
-            pin=str(pin).strip(),
+            pin=clean_pin,
             backup_dir=config.plugins.mizou1984backup.backup_dir.value,
             image_info=arch.get("image_info", "") if arch else "",
         )
@@ -667,11 +777,14 @@ class Mizou1984MainScreen(Screen):
             err_msg = tr("cloud_upload_fail") % res.get("error", "Upload error")
             self["detail_box"].setText(err_msg)
             _smart_notify(self.session, err_msg, "error")
+            self.session.open(MessageBox, err_msg, MessageBox.TYPE_ERROR)
             return
+
         self["op_progress"].setValue(100)
         ok_msg = tr("cloud_upload_ok") % (res["short_id"], res["r2_key"], res["size_kb"])
         self["detail_box"].setText(ok_msg)
         _smart_notify(self.session, ok_msg)
+        self.session.open(MessageBox, ok_msg, MessageBox.TYPE_INFO)
 
     def do_cloud_0h_restore(self):
         run_cloud_0h_restore_flow(self.session, on_done_text=self["detail_box"].setText, progress_bar=self["op_progress"])
@@ -682,7 +795,7 @@ class Mizou1984MainScreen(Screen):
 
 
 def run_cloud_0h_restore_flow(session, worker_url=None, on_done_text=None, progress_bar=None):
-    wurl = (worker_url or config.plugins.mizou1984backup.cloud_worker_url.value or CLOUD_WORKER_URL).strip()
+    wurl = _normalize_worker_url(worker_url or config.plugins.mizou1984backup.cloud_worker_url.value)
     if progress_bar is not None:
         progress_bar.setValue(25)
     check = check_cloud_backup(wurl)
@@ -693,16 +806,13 @@ def run_cloud_0h_restore_flow(session, worker_url=None, on_done_text=None, progr
         if on_done_text:
             on_done_text(msg)
         _smart_notify(session, msg, "error")
+        session.open(MessageBox, msg, MessageBox.TYPE_ERROR)
         return
 
-    def _on_pin(pin):
-        if not pin:
-            return
-        if progress_bar is not None:
-            progress_bar.setValue(65)
+    def _run_restore(clean_pin):
         res = restore_from_cloud(
             worker_url=wurl,
-            pin=str(pin).strip(),
+            pin=clean_pin,
             backup_dir=config.plugins.mizou1984backup.backup_dir.value,
             protect_hardware=config.plugins.mizou1984backup.preserve_tuner_network.value,
             archive_meta=check,
@@ -714,6 +824,7 @@ def run_cloud_0h_restore_flow(session, worker_url=None, on_done_text=None, progr
             if on_done_text:
                 on_done_text(err)
             _smart_notify(session, err, "error")
+            session.open(MessageBox, err, MessageBox.TYPE_ERROR)
             return
         if progress_bar is not None:
             progress_bar.setValue(100)
@@ -724,11 +835,45 @@ def run_cloud_0h_restore_flow(session, worker_url=None, on_done_text=None, progr
         prompt = tr("restore_restart_prompt") % (res["elapsed_sec"], res["restored_files"])
         session.openWithCallback(lambda ans: session.open(TryQuitMainloop, 3) if ans else None, MessageBox, prompt, MessageBox.TYPE_YESNO)
 
+    def _on_pin(pin):
+        if pin is None or not str(pin).strip():
+            if progress_bar is not None:
+                progress_bar.setValue(0)
+            if on_done_text:
+                on_done_text(tr("pin_cancelled"))
+            return
+        clean_pin = str(pin).strip()
+        if len(clean_pin) < 4:
+            session.open(MessageBox, tr("cloud_pin_short"), MessageBox.TYPE_ERROR)
+            return
+        if progress_bar is not None:
+            progress_bar.setValue(65)
+        if on_done_text:
+            on_done_text(tr("cloud_restoring_wait"))
+
+        if eTimer is not None:
+            try:
+                t = eTimer()
+                _ACTIVE_CLOUD_TIMERS.append(t)
+                def _fire():
+                    try:
+                        if t in _ACTIVE_CLOUD_TIMERS:
+                            _ACTIVE_CLOUD_TIMERS.remove(t)
+                    except Exception:
+                        pass
+                    _run_restore(clean_pin)
+                try:
+                    t.callback.append(_fire)
+                except Exception:
+                    t._conn = t.timeout.connect(_fire)
+                t.start(60, True)
+                return
+            except Exception:
+                pass
+        _run_restore(clean_pin)
+
     prompt_txt = tr("cloud_pin_restore_prompt") % check.get("size_kb", 0)
-    if InputBox is not None and Input is not None:
-        session.openWithCallback(_on_pin, InputBox, title=prompt_txt, windowTitle="0H. Cloud Vault PIN", text="", type=Input.PIN)
-    elif VirtualKeyBoard is not None:
-        session.openWithCallback(_on_pin, VirtualKeyBoard, title=prompt_txt, text="")
+    session.openWithCallback(_on_pin, Mizou1984PinScreen, prompt_text=prompt_txt)
 
 
 def main(session, **kwargs):

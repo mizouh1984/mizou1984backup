@@ -92,6 +92,25 @@
         <widget name="key_green" position="468,826" size="340,44" font="Regular;25" foregroundColor="#f8fafc" transparent="1" />
     </screen>
 
+    <screen name="Mizou1984PinScreen" position="center,center" size="1120,580" resolution="1920,1080" title="Cloud Vault PIN" backgroundColor="#0b1220">
+        <eLabel position="0,0" size="1120,88" backgroundColor="#111b2e" zPosition="-1" />
+        <eLabel position="0,88" size="1120,3" backgroundColor="#0284c7" zPosition="0" />
+        <widget name="pin_title" position="36,18" size="1048,52" font="Regular;32" foregroundColor="#f8fafc" transparent="1" />
+        <widget name="pin_prompt" position="36,110" size="1048,74" font="Regular;26" halign="center" valign="center" foregroundColor="#cbd5e1" transparent="1" />
+        <widget name="pin_display" position="140,204" size="840,96" font="Regular;42" halign="center" valign="center" foregroundColor="#38bdf8" backgroundColor="#131e33" />
+        <widget name="pin_error" position="36,320" size="1048,48" font="Regular;24" halign="center" valign="center" foregroundColor="#f87171" transparent="1" />
+        <widget name="pin_hint" position="36,384" size="1048,62" font="Regular;22" halign="center" valign="center" foregroundColor="#94a3b8" backgroundColor="#162238" />
+        <eLabel position="0,476" size="1120,104" backgroundColor="#090f1b" zPosition="-1" />
+        <ePixmap pixmap="skin_default/buttons/red.png" position="36,510" size="36,36" alphatest="on" />
+        <widget name="key_red" position="82,506" size="180,44" font="Regular;24" foregroundColor="#f8fafc" transparent="1" />
+        <ePixmap pixmap="skin_default/buttons/green.png" position="290,510" size="36,36" alphatest="on" />
+        <widget name="key_green" position="336,506" size="240,44" font="Regular;24" foregroundColor="#f8fafc" transparent="1" />
+        <ePixmap pixmap="skin_default/buttons/yellow.png" position="600,510" size="36,36" alphatest="on" />
+        <widget name="key_yellow" position="646,506" size="180,44" font="Regular;24" foregroundColor="#f8fafc" transparent="1" />
+        <ePixmap pixmap="skin_default/buttons/blue.png" position="850,510" size="36,36" alphatest="on" />
+        <widget name="key_blue" position="896,506" size="200,44" font="Regular;24" foregroundColor="#f8fafc" transparent="1" />
+    </screen>
+
     <!-- ==================== WQHD / 4K 2560x1440 SCREENS ==================== -->
     <screen name="Mizou1984MainScreen_WQHD" position="center,center" size="2340,1280" resolution="2560,1440" title="mizou1984backup WQHD 4K" backgroundColor="#0b1220">
         <eLabel position="0,0" size="2340,152" backgroundColor="#111b2e" zPosition="-1" />
@@ -162,5 +181,24 @@
         <widget name="key_red" position="118,1102" size="360,56" font="Regular;32" foregroundColor="#f8fafc" transparent="1" />
         <ePixmap pixmap="skin_default/buttons/green.png" position="560,1108" size="44,44" alphatest="on" />
         <widget name="key_green" position="622,1102" size="420,56" font="Regular;32" foregroundColor="#f8fafc" transparent="1" />
+    </screen>
+
+    <screen name="Mizou1984PinScreen_WQHD" position="center,center" size="1480,760" resolution="2560,1440" title="Cloud Vault PIN WQHD" backgroundColor="#0b1220">
+        <eLabel position="0,0" size="1480,116" backgroundColor="#111b2e" zPosition="-1" />
+        <eLabel position="0,116" size="1480,4" backgroundColor="#0284c7" zPosition="0" />
+        <widget name="pin_title" position="48,24" size="1384,68" font="Regular;42" foregroundColor="#f8fafc" transparent="1" />
+        <widget name="pin_prompt" position="48,144" size="1384,98" font="Regular;34" halign="center" valign="center" foregroundColor="#cbd5e1" transparent="1" />
+        <widget name="pin_display" position="180,268" size="1120,126" font="Regular;54" halign="center" valign="center" foregroundColor="#38bdf8" backgroundColor="#131e33" />
+        <widget name="pin_error" position="48,420" size="1384,60" font="Regular;32" halign="center" valign="center" foregroundColor="#f87171" transparent="1" />
+        <widget name="pin_hint" position="48,504" size="1384,82" font="Regular;28" halign="center" valign="center" foregroundColor="#94a3b8" backgroundColor="#162238" />
+        <eLabel position="0,624" size="1480,136" backgroundColor="#090f1b" zPosition="-1" />
+        <ePixmap pixmap="skin_default/buttons/red.png" position="48,668" size="44,44" alphatest="on" />
+        <widget name="key_red" position="108,662" size="240,56" font="Regular;32" foregroundColor="#f8fafc" transparent="1" />
+        <ePixmap pixmap="skin_default/buttons/green.png" position="380,668" size="44,44" alphatest="on" />
+        <widget name="key_green" position="440,662" size="320,56" font="Regular;32" foregroundColor="#f8fafc" transparent="1" />
+        <ePixmap pixmap="skin_default/buttons/yellow.png" position="800,668" size="44,44" alphatest="on" />
+        <widget name="key_yellow" position="860,662" size="240,56" font="Regular;32" foregroundColor="#f8fafc" transparent="1" />
+        <ePixmap pixmap="skin_default/buttons/blue.png" position="1130,668" size="44,44" alphatest="on" />
+        <widget name="key_blue" position="1190,662" size="260,56" font="Regular;32" foregroundColor="#f8fafc" transparent="1" />
     </screen>
 </skin>

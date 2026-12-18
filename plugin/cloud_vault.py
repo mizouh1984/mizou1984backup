@@ -58,6 +58,15 @@ def short_device_id(device_id=None):
     return "MIZOU-%s" % dev[:8].upper()
 
 
+def _normalize_worker_url(url):
+    raw = (url or CLOUD_WORKER_URL or "").strip().rstrip("/")
+    if not raw:
+        return ""
+    if not raw.startswith("http://") and not raw.startswith("https://"):
+        raw = "https://" + raw.lstrip("/")
+    return raw
+
+
 def _ssl_context():
     if hasattr(ssl, "_create_unverified_context"):
         return ssl._create_unverified_context()
@@ -68,15 +77,18 @@ def _run_openssl(args, pin):
     """Runs OpenSSL passing PIN strictly via environment variable (never argv or logs)."""
     env = os.environ.copy()
     env["MIZOU_VAULT_PIN"] = str(pin)
-    proc = subprocess.Popen(
-        args,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        env=env,
-    )
-    _out, err = proc.communicate()
-    err_txt = err.decode("utf-8", "ignore") if isinstance(err, bytes) else str(err)
-    return proc.returncode, err_txt.strip()
+    try:
+        proc = subprocess.Popen(
+            args,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            env=env,
+        )
+        _out, err = proc.communicate()
+        err_txt = err.decode("utf-8", "ignore") if isinstance(err, bytes) else str(err)
+        return proc.returncode, err_txt.strip()
+    except Exception as err:
+        return -1, "OpenSSL execution error: %s" % err
 
 
 def encrypt_archive_with_pin(archive_path, out_enc_path, pin):
@@ -125,16 +137,25 @@ def upload_encrypted_backup(worker_url, archive_path, pin, backup_dir=None, imag
     target_dir = resolve_backup_dir(backup_dir)
     init_operation_log(target_dir, "CLOUD VAULT UPLOAD (Item 10)")
 
-    base_url = (worker_url or CLOUD_WORKER_URL).strip().rstrip("/")
+    base_url = _normalize_worker_url(worker_url)
     if not base_url:
+        append_log(target_dir, "ERROR: Empty Cloudflare Worker URL")
         return {"ok": False, "error": "Empty Cloudflare Worker URL"}
 
     if not archive_path or not os.path.isfile(archive_path):
         bks = list_backups(target_dir)
-        if not bks:
+        if bks:
+            archive_path = bks[0]["path"]
+            image_info = image_info or bks[0].get("image_info", "")
+        else:
+            for ext in ("tar.gz", "zip"):
+                candidate = os.path.join(target_dir, "latest_smart_backup.%s" % ext)
+                if os.path.isfile(candidate):
+                    archive_path = candidate
+                    break
+        if not archive_path or not os.path.isfile(archive_path):
+            append_log(target_dir, "ERROR: No local backup archive found in %s" % target_dir)
             return {"ok": False, "error": "No local backup archive found to upload"}
-        archive_path = bks[0]["path"]
-        image_info = image_info or bks[0].get("image_info", "")
 
     dev_id = get_device_id()
     short_id = short_device_id(dev_id)
@@ -161,10 +182,11 @@ def upload_encrypted_backup(worker_url, archive_path, pin, backup_dir=None, imag
             "X-Image-Info": str(image_info or "Enigma2"),
         }
         upload_url = "%s/upload" % base_url
+        append_log(target_dir, "Uploading encrypted archive (%d KB) to %s..." % (max(1, len(payload) // 1024), upload_url))
         req = Request(upload_url, data=payload, headers=headers)
         req.get_method = lambda: "POST"
         ctx = _ssl_context()
-        resp = urlopen(req, timeout=35, context=ctx) if ctx else urlopen(req, timeout=35)
+        resp = urlopen(req, timeout=45, context=ctx) if ctx else urlopen(req, timeout=45)
         raw_resp = resp.read().decode("utf-8", "ignore")
         try:
             data = json.loads(raw_resp)
@@ -183,6 +205,15 @@ def upload_encrypted_backup(worker_url, archive_path, pin, backup_dir=None, imag
             "archive_name": os.path.basename(archive_path),
             "format": fmt,
         }
+    except HTTPError as herr:
+        err_body = ""
+        try:
+            err_body = herr.read().decode("utf-8", "ignore")
+        except Exception:
+            pass
+        msg = "HTTP %s: %s" % (herr.code, err_body or herr.reason)
+        append_log(target_dir, "ERROR during Cloud Upload: %s" % msg)
+        return {"ok": False, "error": msg}
     except Exception as err:
         append_log(target_dir, "ERROR during Cloud Upload: %s" % err)
         return {"ok": False, "error": str(err)}
@@ -198,9 +229,11 @@ def check_cloud_backup(worker_url):
     """
     0H Step 1: Sends X-Device-ID to Cloudflare Worker /check to detect saved backup in R2.
     """
-    base_url = (worker_url or CLOUD_WORKER_URL).strip().rstrip("/")
+    base_url = _normalize_worker_url(worker_url)
     dev_id = get_device_id()
     short_id = short_device_id(dev_id)
+    if not base_url:
+        return {"ok": False, "found": False, "device_id": dev_id, "short_id": short_id, "error": "Empty Cloudflare Worker URL"}
     headers = {
         "User-Agent": "mizou1984backup/%s" % PLUGIN_VERSION,
         "X-Device-ID": dev_id,
@@ -228,7 +261,10 @@ def restore_from_cloud(worker_url, pin, backup_dir=None, protect_hardware=False,
     """
     target_dir = resolve_backup_dir(backup_dir)
     init_operation_log(target_dir, "CLOUD VAULT 0H RESTORE")
-    base_url = (worker_url or CLOUD_WORKER_URL).strip().rstrip("/")
+    base_url = _normalize_worker_url(worker_url)
+    if not base_url:
+        append_log(target_dir, "ERROR: Empty Cloudflare Worker URL")
+        return {"ok": False, "error": "Empty Cloudflare Worker URL"}
     dev_id = get_device_id()
     fmt = (archive_meta or {}).get("format", "tar.gz")
     ext = "zip" if str(fmt).lower() == "zip" else "tar.gz"

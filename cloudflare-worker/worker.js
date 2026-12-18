@@ -51,7 +51,7 @@ export default {
         key: encKey,
         archive_name: request.headers.get('X-Archive-Name') || 'latest_smart_backup.tar.gz',
         format: request.headers.get('X-Archive-Format') || 'tar.gz',
-        plugin_version: request.headers.get('X-Plugin-Version') || '1.3.5',
+        plugin_version: request.headers.get('X-Plugin-Version') || '1.3.6',
         image_info: request.headers.get('X-Image-Info') || 'Enigma2',
         size_bytes: data.byteLength,
         size_kb: Math.max(1, Math.round(data.byteLength / 1024)),
@@ -145,6 +145,6 @@ export default {
       return jsonResponse({ ok: false, error: 'No storage binding configured' }, 500);
     }
 
-    return jsonResponse({ ok: true, service: 'mizou1984-cloud-vault', version: '1.3.5' }, 200);
+    return jsonResponse({ ok: true, service: 'mizou1984-cloud-vault', version: '1.3.6' }, 200);
   },
 };

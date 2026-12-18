@@ -3,7 +3,7 @@ from __future__ import print_function
 from Components.config import config, ConfigSubsection, ConfigText, ConfigYesNo, ConfigSelection
 
 PLUGIN_NAME = "mizou1984backup"
-PLUGIN_VERSION = "1.3.5"
+PLUGIN_VERSION = "1.3.6"
 GITHUB_USER = "mizouh1984"
 GITHUB_REPO = "mizou1984backup"
 GITHUB_BRANCH = "main"
@@ -14,8 +14,8 @@ VERSION_CDN_URL = "%s/version.json" % JSDELIVR_BASE_URL
 RELEASES_BASE_URL = "https://github.com/mizouh1984/mizou1984backup/releases/latest/download"
 DEFAULT_BACKUP_DIR = "/media/hdd/mizou1984_backup"
 E2STORE_DEFAULT_REPO = "mizouh1984/E2Store"
-CLOUD_WORKER_URL = "https://mizou1984-cloud-vault.mizouh1984.workers.dev"
-R2_BUCKET_NAME = "mizou1984-r2-vault"
+CLOUD_WORKER_URL = "https://e2store-vault-api.hamouzmizou1984.workers.dev"
+R2_BUCKET_NAME = "e2store-vault"
 
 BACKUP_PATH_PRESETS = [
     ("/media/hdd/mizou1984_backup", "/media/hdd/mizou1984_backup"),

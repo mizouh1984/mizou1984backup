@@ -5,7 +5,7 @@ compatibility_date = "2025-12-01"
 # Cloudflare R2 Storage Binding (recommended for encrypted .enc backups)
 [[r2_buckets]]
 binding = "BACKUP_BUCKET"
-bucket_name = "mizou1984-r2-vault"
+bucket_name = "e2store-vault"
 
 # Optional Cloudflare KV Binding for small archives (< 24 MB)
 # [[kv_namespaces]]
