@@ -3,17 +3,19 @@ from __future__ import print_function
 from Components.config import config, ConfigSubsection, ConfigText, ConfigYesNo, ConfigSelection
 
 PLUGIN_NAME = "mizou1984backup"
-PLUGIN_VERSION = "1.3.0"
-GITHUB_USER = "mizou1984"
+PLUGIN_VERSION = "1.3.5"
+GITHUB_USER = "mizouh1984"
 GITHUB_REPO = "mizou1984backup"
 GITHUB_BRANCH = "main"
-RAW_BASE_URL = "https://raw.githubusercontent.com/mizou1984/mizou1984backup/main"
-JSDELIVR_BASE_URL = "https://cdn.jsdelivr.net/gh/mizou1984/mizou1984backup@main"
+RAW_BASE_URL = "https://raw.githubusercontent.com/mizouh1984/mizou1984backup/main"
+JSDELIVR_BASE_URL = "https://cdn.jsdelivr.net/gh/mizouh1984/mizou1984backup@main"
 VERSION_JSON_URL = "%s/version.json" % RAW_BASE_URL
 VERSION_CDN_URL = "%s/version.json" % JSDELIVR_BASE_URL
-RELEASES_BASE_URL = "https://github.com/mizou1984/mizou1984backup/releases/latest/download"
+RELEASES_BASE_URL = "https://github.com/mizouh1984/mizou1984backup/releases/latest/download"
 DEFAULT_BACKUP_DIR = "/media/hdd/mizou1984_backup"
-E2STORE_DEFAULT_REPO = "mizou1984/e2store"
+E2STORE_DEFAULT_REPO = "mizouh1984/E2Store"
+CLOUD_WORKER_URL = "https://mizou1984-cloud-vault.mizouh1984.workers.dev"
+R2_BUCKET_NAME = "mizou1984-r2-vault"
 
 BACKUP_PATH_PRESETS = [
     ("/media/hdd/mizou1984_backup", "/media/hdd/mizou1984_backup"),
@@ -45,5 +47,5 @@ config.plugins.mizou1984backup.preserve_tuner_network = ConfigYesNo(default=Fals
 config.plugins.mizou1984backup.backup_bouquets = ConfigYesNo(default=True)
 config.plugins.mizou1984backup.e2store_enabled = ConfigYesNo(default=True)
 config.plugins.mizou1984backup.e2store_repo = ConfigText(default=E2STORE_DEFAULT_REPO, fixed_size=False)
-config.plugins.mizou1984backup.e2store_token = ConfigText(default="", fixed_size=False)
+config.plugins.mizou1984backup.cloud_worker_url = ConfigText(default=CLOUD_WORKER_URL, fixed_size=False)
 config.plugins.mizou1984backup.use_jsdelivr_cdn = ConfigYesNo(default=True)

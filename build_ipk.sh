@@ -3,7 +3,7 @@
 set -e
 
 PKG_NAME="enigma2-plugin-extensions-mizou1984backup"
-VERSION="1.3.0"
+VERSION="1.3.5"
 ARCH="all"
 IPK_FILE="${PKG_NAME}_${VERSION}_${ARCH}.ipk"
 
@@ -29,9 +29,9 @@ Version: $VERSION
 Description: E2Store Smart Enigma2 Backup (Py3, FHD/WQHD, Safe EPG, ZIP/TAR.GZ, AR/EN/FR)
 Section: extra
 Priority: optional
-Maintainer: mizou1984
+Maintainer: mizouh1984
 Architecture: $ARCH
-Homepage: https://github.com/mizou1984/mizou1984backup
+Homepage: https://github.com/mizouh1984/mizou1984backup
 EOF
 
 cat <<'EOF' > /tmp/ipk_build/CONTROL/postinst

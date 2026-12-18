@@ -19,7 +19,19 @@ try:
 except Exception:
     Notifications = None
 
-from . import PLUGIN_NAME, PLUGIN_VERSION
+try:
+    from Screens.InputBox import InputBox
+    from Components.Input import Input
+except Exception:
+    InputBox = None
+    Input = None
+
+try:
+    from Screens.VirtualKeyBoard import VirtualKeyBoard
+except Exception:
+    VirtualKeyBoard = None
+
+from . import PLUGIN_NAME, PLUGIN_VERSION, CLOUD_WORKER_URL
 from .i18n import tr
 from .scanner import scan_system, summarize_scan
 from .backup_engine import (
@@ -34,6 +46,13 @@ from .backup_engine import (
 from .installer import load_favorite_plugins, BatchPluginInstaller
 from .updater import check_for_update, apply_update
 from .e2store_sync import sync_with_e2store
+from .cloud_vault import (
+    get_device_id,
+    short_device_id,
+    upload_encrypted_backup,
+    check_cloud_backup,
+    restore_from_cloud,
+)
 
 
 def _smart_notify(session, text, kind="info"):
@@ -126,7 +145,7 @@ class Mizou1984SetupScreen(ConfigListScreen, Screen):
             getConfigListEntry(tr("cfg_autoupdate"), config.plugins.mizou1984backup.auto_update),
             getConfigListEntry(tr("cfg_e2store"), config.plugins.mizou1984backup.e2store_enabled),
             getConfigListEntry(tr("cfg_e2store_repo"), config.plugins.mizou1984backup.e2store_repo),
-            getConfigListEntry(tr("cfg_e2store_token"), config.plugins.mizou1984backup.e2store_token),
+            getConfigListEntry(tr("cfg_cloud_worker"), config.plugins.mizou1984backup.cloud_worker_url),
             getConfigListEntry(tr("cfg_cdn"), config.plugins.mizou1984backup.use_jsdelivr_cdn),
         ]
         ConfigListScreen.__init__(self, entries, session=session)
@@ -420,6 +439,8 @@ class Mizou1984MainScreen(Screen):
             (tr("menu_e2store"), "e2store"),
             (tr("menu_update"), "update"),
             (tr("menu_setup"), "setup"),
+            (tr("menu_cloud_upload"), "cloud_upload"),
+            (tr("menu_cloud_0h"), "cloud_0h"),
         ]
         self["menu_list"].setList(entries)
         self["key_red"].setText(tr("key_red"))
@@ -439,14 +460,14 @@ class Mizou1984MainScreen(Screen):
             else "---"
         )
         return (
-            "mizou1984backup v%s (Python 3 Ready · FHD & WQHD 4K)\n\n"
+            "mizou1984backup v%s (Python 3 · FHD & WQHD 4K · Cloud Vault)\n\n"
+            "Device ID: %s | R2: backups/%s/latest.enc\n"
             "Latest Archive: %s\n"
             "Info: %s\n"
             "Saved Archives: %d | Plugins Queue: %d\n\n"
-            "- Safe EPG Snapshot (eEPGCache) + TAR.GZ / ZIP Compression.\n"
-            "- Full Backup: Tuner (Nims), Network/WiFi, Passwords, ALL API keys, SoftCam & Bouquets.\n"
-            "- E2Store & jsDelivr CDN Mirror Integration Ready."
-        ) % (PLUGIN_VERSION, latest, latest_meta, len(archives), len(load_favorite_plugins()))
+            "- Item 10: OpenSSL PIN Encrypt & Upload to Cloudflare Worker + R2.\n"
+            "- 0H Cloud Restore: Auto-detect via X-Device-ID & decrypt locally."
+        ) % (PLUGIN_VERSION, short_device_id(), get_device_id(), latest, latest_meta, len(archives), len(load_favorite_plugins()))
 
     def silent_update_notice(self):
         info = check_for_update()
@@ -476,6 +497,10 @@ class Mizou1984MainScreen(Screen):
             self.do_check_update()
         elif act == "setup":
             self.open_setup()
+        elif act == "cloud_upload":
+            self.do_cloud_upload()
+        elif act == "cloud_0h":
+            self.do_cloud_0h_restore()
 
     def open_setup(self):
         self.session.openWithCallback(lambda _saved: self.refresh_ui(), Mizou1984SetupScreen)
@@ -601,9 +626,109 @@ class Mizou1984MainScreen(Screen):
             else:
                 self.session.open(MessageBox, "Update failed: %s" % res.get("error"), MessageBox.TYPE_ERROR)
 
+    def _prompt_pin(self, title_text, callback):
+        if InputBox is not None and Input is not None:
+            self.session.openWithCallback(callback, InputBox, title=title_text, windowTitle="Cloud Vault PIN", text="", type=Input.PIN)
+        elif VirtualKeyBoard is not None:
+            self.session.openWithCallback(callback, VirtualKeyBoard, title=title_text, text="")
+        else:
+            self.session.open(MessageBox, "InputBox unavailable on this image", MessageBox.TYPE_ERROR)
+
+    def do_cloud_upload(self):
+        bdir = config.plugins.mizou1984backup.backup_dir.value
+        archives = list_backups(bdir)
+        if not archives:
+            self["detail_box"].setText(tr("cloud_no_local_archive"))
+            self.do_smart_save()
+            archives = list_backups(bdir)
+            if not archives:
+                return
+        self._pending_cloud_archive = archives[0]
+        self._prompt_pin(tr("cloud_pin_upload_prompt"), self._on_upload_pin_entered)
+
+    def _on_upload_pin_entered(self, pin):
+        if not pin:
+            return
+        if len(str(pin).strip()) < 4:
+            self.session.open(MessageBox, tr("cloud_pin_short"), MessageBox.TYPE_ERROR)
+            return
+        self["op_progress"].setValue(45)
+        worker_url = config.plugins.mizou1984backup.cloud_worker_url.value.strip() or CLOUD_WORKER_URL
+        arch = getattr(self, "_pending_cloud_archive", None)
+        res = upload_encrypted_backup(
+            worker_url=worker_url,
+            archive_path=arch["path"] if arch else None,
+            pin=str(pin).strip(),
+            backup_dir=config.plugins.mizou1984backup.backup_dir.value,
+            image_info=arch.get("image_info", "") if arch else "",
+        )
+        if not res.get("ok"):
+            self["op_progress"].setValue(0)
+            err_msg = tr("cloud_upload_fail") % res.get("error", "Upload error")
+            self["detail_box"].setText(err_msg)
+            _smart_notify(self.session, err_msg, "error")
+            return
+        self["op_progress"].setValue(100)
+        ok_msg = tr("cloud_upload_ok") % (res["short_id"], res["r2_key"], res["size_kb"])
+        self["detail_box"].setText(ok_msg)
+        _smart_notify(self.session, ok_msg)
+
+    def do_cloud_0h_restore(self):
+        run_cloud_0h_restore_flow(self.session, on_done_text=self["detail_box"].setText, progress_bar=self["op_progress"])
+
     def _restart_gui(self, answer):
         if answer:
             self.session.open(TryQuitMainloop, 3)
+
+
+def run_cloud_0h_restore_flow(session, worker_url=None, on_done_text=None, progress_bar=None):
+    wurl = (worker_url or config.plugins.mizou1984backup.cloud_worker_url.value or CLOUD_WORKER_URL).strip()
+    if progress_bar is not None:
+        progress_bar.setValue(25)
+    check = check_cloud_backup(wurl)
+    if not check.get("ok") or not check.get("found"):
+        if progress_bar is not None:
+            progress_bar.setValue(0)
+        msg = check.get("error") or (tr("cloud_not_found") % check.get("short_id", "---"))
+        if on_done_text:
+            on_done_text(msg)
+        _smart_notify(session, msg, "error")
+        return
+
+    def _on_pin(pin):
+        if not pin:
+            return
+        if progress_bar is not None:
+            progress_bar.setValue(65)
+        res = restore_from_cloud(
+            worker_url=wurl,
+            pin=str(pin).strip(),
+            backup_dir=config.plugins.mizou1984backup.backup_dir.value,
+            protect_hardware=config.plugins.mizou1984backup.preserve_tuner_network.value,
+            archive_meta=check,
+        )
+        if not res.get("ok"):
+            if progress_bar is not None:
+                progress_bar.setValue(0)
+            err = res.get("error", "Decrypt/Restore failed")
+            if on_done_text:
+                on_done_text(err)
+            _smart_notify(session, err, "error")
+            return
+        if progress_bar is not None:
+            progress_bar.setValue(100)
+        ok_txt = tr("cloud_restore_ok") % (res["restored_files"], res["elapsed_sec"])
+        if on_done_text:
+            on_done_text(ok_txt)
+        _smart_notify(session, ok_txt)
+        prompt = tr("restore_restart_prompt") % (res["elapsed_sec"], res["restored_files"])
+        session.openWithCallback(lambda ans: session.open(TryQuitMainloop, 3) if ans else None, MessageBox, prompt, MessageBox.TYPE_YESNO)
+
+    prompt_txt = tr("cloud_pin_restore_prompt") % check.get("size_kb", 0)
+    if InputBox is not None and Input is not None:
+        session.openWithCallback(_on_pin, InputBox, title=prompt_txt, windowTitle="0H. Cloud Vault PIN", text="", type=Input.PIN)
+    elif VirtualKeyBoard is not None:
+        session.openWithCallback(_on_pin, VirtualKeyBoard, title=prompt_txt, text="")
 
 
 def main(session, **kwargs):
@@ -614,7 +739,7 @@ def Plugins(**kwargs):
     return [
         PluginDescriptor(
             name=PLUGIN_NAME,
-            description="E2Store Smart Backup (Py3 · FHD/4K · Safe EPG · ZIP/TAR.GZ · CDN) v%s" % PLUGIN_VERSION,
+            description="E2Store Smart Backup & Cloud Vault (Py3 · FHD/4K · R2 · PIN) v%s" % PLUGIN_VERSION,
             where=[PluginDescriptor.WHERE_PLUGINMENU, PluginDescriptor.WHERE_EXTENSIONSMENU],
             icon="plugin.png",
             fnc=main,

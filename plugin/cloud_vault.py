@@ -1,202 +1,271 @@
 # -*- coding: utf-8 -*-
-import hashlib
-import json
+from __future__ import print_function
 import os
+import io
+import json
+import ssl
+import time
 import shutil
+import hashlib
 import subprocess
-import tarfile
-import tempfile
-import urllib.error
-import urllib.request
-import uuid
 
-# إعدادات الخادم السحابي (مطابقة تماماً لـ worker.js)
-CLOUD_API_URL = "https://e2store-vault-api.hamouzmizou1984.workers.dev"
-API_SECRET = "MIZOU_E2STORE_SECRET_2026"
-MAX_SIZE_BYTES = 20 * 1024 * 1024  # 20 MB
+try:
+    from urllib.request import urlopen, Request
+    from urllib.error import HTTPError
+except ImportError:
+    from urllib2 import urlopen, Request, HTTPError
+
+from . import PLUGIN_VERSION, CLOUD_WORKER_URL
+from .backup_engine import resolve_backup_dir, list_backups, instant_restore, append_log, init_operation_log
+
+
+def _read_first_existing(paths):
+    for p in paths:
+        if os.path.isfile(p):
+            try:
+                with io.open(p, "r", encoding="utf-8", errors="ignore") as f:
+                    val = f.read().strip()
+                if val:
+                    return val
+            except Exception:
+                pass
+    return ""
 
 
 def get_device_id():
-    """توليد بصمة فريدة وثابتة للرسيفر (16 خانة hex)"""
-    try:
-        # قراءة MAC Address مباشرة من النظام لضمان الثبات حتى بعد تغيير الصورة
-        for iface in ("eth0", "wlan0", "end0"):
-            path = f"/sys/class/net/{iface}/address"
-            if os.path.exists(path):
-                with open(path, "r") as f:
-                    mac = f.read().strip()
-                if mac and mac != "00:00:00:00:00:00":
-                    return hashlib.sha256(mac.encode("utf-8")).hexdigest()[:16]
-    except Exception:
-        pass
-    # بديل احتياطي عبر uuid
-    return hashlib.sha256(str(uuid.getnode()).encode("utf-8")).hexdigest()[:16]
+    """
+    Computes a deterministic hardware fingerprint (X-Device-ID) for this Enigma2 box
+    without leaking raw MAC addresses over the wire.
+    """
+    mac = _read_first_existing([
+        "/sys/class/net/eth0/address",
+        "/sys/class/net/wlan0/address",
+        "/sys/class/net/enp0s3/address",
+    ])
+    box = _read_first_existing([
+        "/proc/stb/info/boxtype",
+        "/proc/stb/info/model",
+        "/etc/hostname",
+    ])
+    mach = _read_first_existing(["/etc/machine-id", "/var/lib/dbus/machine-id"])
+    raw_seed = "%s|%s|%s|mizou1984_vault" % (mac.lower(), box.lower(), mach.lower())
+    digest = hashlib.sha256(raw_seed.encode("utf-8")).hexdigest()
+    return digest[:24]
 
 
-def get_installed_plugins():
-    """استخراج قائمة البلوجنات المثبتة فقط (لإعادة تثبيتها تلقائياً لاحقاً)"""
-    plugins = []
-    ext_dir = "/usr/lib/enigma2/python/Plugins/Extensions"
-    if os.path.isdir(ext_dir):
-        for name in sorted(os.listdir(ext_dir)):
-            if os.path.isdir(os.path.join(ext_dir, name)) and not name.startswith("__"):
-                plugins.append(name)
-    return plugins
+def short_device_id(device_id=None):
+    dev = device_id or get_device_id()
+    return "MIZOU-%s" % dev[:8].upper()
 
 
-def extract_filtered_settings(output_path):
-    """عزل الإعدادات الأساسية فقط (التونير، الشبكة، اللغة) لمنع الشاشة الخضراء عند الاستعادة"""
-    settings_file = "/etc/enigma2/settings"
-    if not os.path.exists(settings_file):
-        return False
+def _ssl_context():
+    if hasattr(ssl, "_create_unverified_context"):
+        return ssl._create_unverified_context()
+    return None
 
-    keep_prefixes = (
-        "config.Nims.",
-        "config.misc.languages",
-        "config.osd.language",
-        "config.timezone.",
-        "config.av.",
+
+def _run_openssl(args, pin):
+    """Runs OpenSSL passing PIN strictly via environment variable (never argv or logs)."""
+    env = os.environ.copy()
+    env["MIZOU_VAULT_PIN"] = str(pin)
+    proc = subprocess.Popen(
+        args,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        env=env,
     )
-    try:
-        with open(settings_file, "r", encoding="utf-8", errors="ignore") as src, open(
-            output_path, "w", encoding="utf-8"
-        ) as dst:
-            for line in src:
-                if line.startswith(keep_prefixes):
-                    dst.write(line)
-        return True
-    except Exception:
-        return False
+    _out, err = proc.communicate()
+    err_txt = err.decode("utf-8", "ignore") if isinstance(err, bytes) else str(err)
+    return proc.returncode, err_txt.strip()
 
 
-def create_vault_archive(work_dir):
-    """تجميع القنوات والسوفتكام والإعدادات المعزولة وقائمة البلوجنات في ملف tar.gz"""
-    archive_path = os.path.join(work_dir, "vault_raw.tar.gz")
-    meta_dir = os.path.join(work_dir, "meta")
-    os.makedirs(meta_dir, exist_ok=True)
-
-    # 1. حفظ قائمة البلوجنات ومعلومات الجهاز في manifest.json
-    manifest = {
-        "device_id": get_device_id(),
-        "plugins": get_installed_plugins(),
-    }
-    manifest_path = os.path.join(meta_dir, "manifest.json")
-    with open(manifest_path, "w", encoding="utf-8") as f:
-        json.dump(manifest, f, indent=2, ensure_ascii=False)
-
-    # 2. حفظ الإعدادات المعزولة
-    filtered_settings = os.path.join(meta_dir, "settings_filtered")
-    extract_filtered_settings(filtered_settings)
-
-    # 3. ضغط الملفات في أرشيف tar.gz
-    with tarfile.open(archive_path, "w:gz") as tar:
-        tar.add(manifest_path, arcname="meta/manifest.json")
-        if os.path.exists(filtered_settings):
-            tar.add(filtered_settings, arcname="meta/settings_filtered")
-
-        # القنوات والمفضلة
-        e2_dir = "/etc/enigma2"
-        if os.path.isdir(e2_dir):
-            for fname in os.listdir(e2_dir):
-                if (
-                    fname in ("lamedb", "lamedb5", "blacklist", "whitelist")
-                    or fname.endswith(".tv")
-                    or fname.endswith(".radio")
-                ):
-                    full_p = os.path.join(e2_dir, fname)
-                    if os.path.isfile(full_p):
-                        tar.add(full_p, arcname=f"etc/enigma2/{fname}")
-
-        # ملفات السوفتكام (إن وجدت)
-        softcam_dir = "/etc/tuxbox/config"
-        if os.path.isdir(softcam_dir):
-            tar.add(softcam_dir, arcname="etc/tuxbox/config")
-
-    return archive_path
-
-
-def encrypt_file(input_path, output_path, pin_code):
-    """تشفير الأرشيف محلياً باستخدام AES-256-CBC و PBKDF2"""
-    cmd = [
-        "openssl",
-        "enc",
-        "-aes-256-cbc",
-        "-salt",
-        "-pbkdf2",
-        "-in",
-        input_path,
-        "-out",
-        output_path,
-        "-pass",
-        f"pass:{pin_code}",
+def encrypt_archive_with_pin(archive_path, out_enc_path, pin):
+    if not os.path.isfile(archive_path):
+        return {"ok": False, "error": "Archive not found: %s" % archive_path}
+    cmd_pbkdf2 = [
+        "openssl", "enc", "-aes-256-cbc", "-salt", "-pbkdf2", "-iter", "100000",
+        "-in", archive_path, "-out", out_enc_path, "-pass", "env:MIZOU_VAULT_PIN",
     ]
-    res = subprocess.run(cmd, capture_output=True)
-    return res.returncode == 0 and os.path.exists(output_path)
+    rc, err = _run_openssl(cmd_pbkdf2, pin)
+    if rc != 0:
+        cmd_legacy = [
+            "openssl", "enc", "-aes-256-cbc", "-salt",
+            "-in", archive_path, "-out", out_enc_path, "-pass", "env:MIZOU_VAULT_PIN",
+        ]
+        rc, err = _run_openssl(cmd_legacy, pin)
+    if rc != 0 or not os.path.isfile(out_enc_path):
+        return {"ok": False, "error": err or "OpenSSL encryption failed"}
+    return {"ok": True, "enc_path": out_enc_path, "size": os.path.getsize(out_enc_path)}
 
 
-def upload_to_cloud(pin_code, progress_cb=None):
+def decrypt_archive_with_pin(enc_path, out_archive_path, pin):
+    if not os.path.isfile(enc_path):
+        return {"ok": False, "error": "Encrypted file missing"}
+    cmd_pbkdf2 = [
+        "openssl", "enc", "-d", "-aes-256-cbc", "-pbkdf2", "-iter", "100000",
+        "-in", enc_path, "-out", out_archive_path, "-pass", "env:MIZOU_VAULT_PIN",
+    ]
+    rc, err = _run_openssl(cmd_pbkdf2, pin)
+    if rc != 0:
+        cmd_legacy = [
+            "openssl", "enc", "-d", "-aes-256-cbc",
+            "-in", enc_path, "-out", out_archive_path, "-pass", "env:MIZOU_VAULT_PIN",
+        ]
+        rc, err = _run_openssl(cmd_legacy, pin)
+    if rc != 0 or not os.path.isfile(out_archive_path) or os.path.getsize(out_archive_path) == 0:
+        return {"ok": False, "error": "Invalid PIN or corrupted encrypted archive (%s)" % err}
+    return {"ok": True, "archive_path": out_archive_path}
+
+
+def upload_encrypted_backup(worker_url, archive_path, pin, backup_dir=None, image_info=""):
     """
-    الدالة الرئيسية للاستدعاء من واجهة mizou1984backup:
-    1. تجمع الملفات -> 2. تشفرها بالـ PIN -> 3. ترفعها إلى Cloudflare R2
-    ترجع قاموس: {"ok": bool, "message": str, "device_id": str, "size": int}
+    Encrypts the local backup archive (.tar.gz / .zip) using OpenSSL AES-256-CBC + PIN
+    and POSTs it to Cloudflare Worker -> Cloudflare R2 (backups/{device_id}/latest.enc).
     """
-    if not pin_code or len(str(pin_code).strip()) < 4:
-        return {"ok": False, "message": "كود الـ PIN يجب أن يكون 4 أرقام/أحرف على الأقل"}
+    target_dir = resolve_backup_dir(backup_dir)
+    init_operation_log(target_dir, "CLOUD VAULT UPLOAD (Item 10)")
 
-    device_id = get_device_id()
-    work_dir = tempfile.mkdtemp(prefix="mizou_vault_")
+    base_url = (worker_url or CLOUD_WORKER_URL).strip().rstrip("/")
+    if not base_url:
+        return {"ok": False, "error": "Empty Cloudflare Worker URL"}
+
+    if not archive_path or not os.path.isfile(archive_path):
+        bks = list_backups(target_dir)
+        if not bks:
+            return {"ok": False, "error": "No local backup archive found to upload"}
+        archive_path = bks[0]["path"]
+        image_info = image_info or bks[0].get("image_info", "")
+
+    dev_id = get_device_id()
+    short_id = short_device_id(dev_id)
+    enc_tmp = "/tmp/mizou_vault_%s.enc" % int(time.time())
 
     try:
-        if progress_cb:
-            progress_cb("جاري تجميع القنوات والإعدادات...")
-        raw_tar = create_vault_archive(work_dir)
+        append_log(target_dir, "Encrypting %s with AES-256-CBC + private PIN..." % os.path.basename(archive_path))
+        enc_res = encrypt_archive_with_pin(archive_path, enc_tmp, pin)
+        if not enc_res.get("ok"):
+            append_log(target_dir, "ERROR: %s" % enc_res.get("error"))
+            return enc_res
 
-        if progress_cb:
-            progress_cb("جاري تشفير النسخة بكود الـ PIN...")
-        enc_path = os.path.join(work_dir, f"{device_id}.enc")
-        if not encrypt_file(raw_tar, enc_path, str(pin_code).strip()):
-            return {"ok": False, "message": "فشل التشفير: تأكد من توفر أداة openssl"}
+        with open(enc_tmp, "rb") as ef:
+            payload = ef.read()
 
-        file_size = os.path.getsize(enc_path)
-        if file_size > MAX_SIZE_BYTES:
-            return {
-                "ok": False,
-                "message": f"حجم النسخة ({file_size // (1024*1024)}MB) يتجاوز الحد الأقصى 20MB",
-            }
+        fmt = "zip" if archive_path.endswith(".zip") else "tar.gz"
+        headers = {
+            "Content-Type": "application/octet-stream",
+            "User-Agent": "mizou1984backup/%s" % PLUGIN_VERSION,
+            "X-Device-ID": dev_id,
+            "X-Archive-Name": os.path.basename(archive_path),
+            "X-Archive-Format": fmt,
+            "X-Plugin-Version": PLUGIN_VERSION,
+            "X-Image-Info": str(image_info or "Enigma2"),
+        }
+        upload_url = "%s/upload" % base_url
+        req = Request(upload_url, data=payload, headers=headers)
+        req.get_method = lambda: "POST"
+        ctx = _ssl_context()
+        resp = urlopen(req, timeout=35, context=ctx) if ctx else urlopen(req, timeout=35)
+        raw_resp = resp.read().decode("utf-8", "ignore")
+        try:
+            data = json.loads(raw_resp)
+        except Exception:
+            data = {"ok": True}
 
-        if progress_cb:
-            progress_cb("جاري الرفع إلى سحابة E2Store...")
-        with open(enc_path, "rb") as f:
-            payload = f.read()
-
-        url = f"{CLOUD_API_URL}/api/vault/upload?id={device_id}"
-        req = urllib.request.Request(
-            url,
-            data=payload,
-            method="POST",
-            headers={
-                "Content-Type": "application/octet-stream",
-                "X-E2Store-Key": API_SECRET,
-                "Content-Length": str(len(payload)),
-                "User-Agent": "mizou1984backup/1.3.0",
-            },
-        )
-
-        with urllib.request.urlopen(req, timeout=60) as resp:
-            result = json.loads(resp.read().decode("utf-8"))
-            if result.get("ok"):
-                return {
-                    "ok": True,
-                    "message": "تم رفع النسخة السحابية المشفرة بنجاح!",
-                    "device_id": device_id,
-                    "size": file_size,
-                }
-            return {"ok": False, "message": result.get("error", "خطأ غير معروف من الخادم")}
-
-    except urllib.error.HTTPError as e:
-        return {"ok": False, "message": f"خطأ من الخادم (HTTP {e.code})"}
-    except Exception as e:
-        return {"ok": False, "message": f"حدث خطأ: {str(e)}"}
+        r2_key = data.get("key", "backups/%s/latest.enc" % dev_id)
+        size_kb = max(1, len(payload) // 1024)
+        append_log(target_dir, "SUCCESS: Uploaded %s (%d KB) -> R2 %s (Device: %s)" % (os.path.basename(archive_path), size_kb, r2_key, short_id))
+        return {
+            "ok": True,
+            "device_id": dev_id,
+            "short_id": short_id,
+            "r2_key": r2_key,
+            "size_kb": size_kb,
+            "archive_name": os.path.basename(archive_path),
+            "format": fmt,
+        }
+    except Exception as err:
+        append_log(target_dir, "ERROR during Cloud Upload: %s" % err)
+        return {"ok": False, "error": str(err)}
     finally:
-        # تنظيف الملفات المؤقتة فوراً لحماية خصوصية المستخدم والمساحة
-        shutil.rmtree(work_dir, ignore_errors=True)
+        if os.path.isfile(enc_tmp):
+            try:
+                os.remove(enc_tmp)
+            except Exception:
+                pass
+
+
+def check_cloud_backup(worker_url):
+    """
+    0H Step 1: Sends X-Device-ID to Cloudflare Worker /check to detect saved backup in R2.
+    """
+    base_url = (worker_url or CLOUD_WORKER_URL).strip().rstrip("/")
+    dev_id = get_device_id()
+    short_id = short_device_id(dev_id)
+    headers = {
+        "User-Agent": "mizou1984backup/%s" % PLUGIN_VERSION,
+        "X-Device-ID": dev_id,
+    }
+    try:
+        req = Request("%s/check" % base_url, headers=headers)
+        ctx = _ssl_context()
+        resp = urlopen(req, timeout=15, context=ctx) if ctx else urlopen(req, timeout=15)
+        info = json.loads(resp.read().decode("utf-8", "ignore"))
+        info["device_id"] = dev_id
+        info["short_id"] = short_id
+        return info
+    except HTTPError as herr:
+        if herr.code == 404:
+            return {"ok": True, "found": False, "device_id": dev_id, "short_id": short_id}
+        return {"ok": False, "found": False, "device_id": dev_id, "short_id": short_id, "error": "HTTP %s" % herr.code}
+    except Exception as err:
+        return {"ok": False, "found": False, "device_id": dev_id, "short_id": short_id, "error": str(err)}
+
+
+def restore_from_cloud(worker_url, pin, backup_dir=None, protect_hardware=False, archive_meta=None):
+    """
+    0H Step 2: Downloads backups/{device_id}/latest.enc from Cloudflare Worker,
+    decrypts locally with OpenSSL + PIN, and invokes instant_restore.
+    """
+    target_dir = resolve_backup_dir(backup_dir)
+    init_operation_log(target_dir, "CLOUD VAULT 0H RESTORE")
+    base_url = (worker_url or CLOUD_WORKER_URL).strip().rstrip("/")
+    dev_id = get_device_id()
+    fmt = (archive_meta or {}).get("format", "tar.gz")
+    ext = "zip" if str(fmt).lower() == "zip" else "tar.gz"
+
+    enc_tmp = "/tmp/mizou_cloud_dl_%s.enc" % int(time.time())
+    dec_tmp = os.path.join(target_dir, "mizou1984_cloud_restore_%s.%s" % (time.strftime("%Y%m%d_%H%M%S"), ext))
+
+    try:
+        headers = {
+            "User-Agent": "mizou1984backup/%s" % PLUGIN_VERSION,
+            "X-Device-ID": dev_id,
+        }
+        req = Request("%s/download" % base_url, headers=headers)
+        ctx = _ssl_context()
+        resp = urlopen(req, timeout=45, context=ctx) if ctx else urlopen(req, timeout=45)
+        enc_data = resp.read()
+        with open(enc_tmp, "wb") as ef:
+            ef.write(enc_data)
+        append_log(target_dir, "Downloaded encrypted vault (%d KB) for %s" % (max(1, len(enc_data) // 1024), short_device_id(dev_id)))
+
+        dec_res = decrypt_archive_with_pin(enc_tmp, dec_tmp, pin)
+        if not dec_res.get("ok"):
+            append_log(target_dir, "ERROR: %s" % dec_res.get("error"))
+            return dec_res
+
+        append_log(target_dir, "Decrypted locally with OpenSSL; restoring channels, softcam & configs...")
+        return instant_restore(
+            archive_path=dec_tmp,
+            backup_dir=target_dir,
+            protect_hardware=protect_hardware,
+        )
+    except Exception as err:
+        append_log(target_dir, "ERROR during Cloud 0H Restore: %s" % err)
+        return {"ok": False, "error": str(err)}
+    finally:
+        if os.path.isfile(enc_tmp):
+            try:
+                os.remove(enc_tmp)
+            except Exception:
+                pass
