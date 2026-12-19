@@ -327,6 +327,23 @@ def smart_save(
         with io.open(manifest_path, "w", encoding="utf-8") as mf:
             mf.write(json.dumps(manifest, indent=2))
 
+        excluded_dir_names = set([
+            "__pycache__", ".git", "cache", ".cache", "caches",
+            "images_cache", "picons_cache", "tmp", "temp", "locale", "locales", "po",
+        ])
+
+        def _should_exclude_from_archive(fpath):
+            norm = str(fpath or "").replace("\\", "/")
+            parts = [p.lower() for p in norm.split("/") if p]
+            for seg in parts[:-1]:
+                if seg in excluded_dir_names or seg.endswith("_cache") or seg.endswith(".cache"):
+                    return True
+            low_base = os.path.basename(norm).lower()
+            if low_base.endswith((".pyc", ".pyo", ".mo", ".po")):
+                return True
+            return False
+
+        excluded_count = 0
         if fmt == "zip":
             with zipfile.ZipFile(archive_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
                 zf.write(manifest_path, "meta/manifest.json")
@@ -339,6 +356,9 @@ def smart_save(
                     zf.write(epg_info["snapshot"], "meta/epg_snapshot.dat")
                 for item in discovered:
                     fpath = item["path"]
+                    if _should_exclude_from_archive(fpath):
+                        excluded_count += 1
+                        continue
                     if os.path.isfile(fpath):
                         zf.write(fpath, "fs/" + fpath.lstrip("/"))
         else:
@@ -353,8 +373,14 @@ def smart_save(
                     tar.add(epg_info["snapshot"], arcname="meta/epg_snapshot.dat")
                 for item in discovered:
                     fpath = item["path"]
+                    if _should_exclude_from_archive(fpath):
+                        excluded_count += 1
+                        continue
                     if os.path.isfile(fpath):
                         tar.add(fpath, arcname="fs/" + fpath.lstrip("/"))
+
+        if excluded_count > 0:
+            append_log(target_dir, "Excluded %d cache/locale/bytecode files to shrink archive" % excluded_count)
 
         compressed_bytes = os.path.getsize(archive_path)
         ratio_pct = round(max(0.0, 100.0 - (compressed_bytes * 100.0 / max(1, raw_bytes))), 1)

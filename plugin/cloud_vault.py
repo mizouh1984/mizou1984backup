@@ -129,10 +129,150 @@ def decrypt_archive_with_pin(enc_path, out_archive_path, pin):
     return {"ok": True, "archive_path": out_archive_path}
 
 
+CLOUD_CONNECT_TIMEOUT = 30
+CLOUD_TRANSFER_TIMEOUT = 300  # 5 minutes for large 20-50MB+ encrypted archives
+
+
+def _find_curl():
+    """Returns path to curl binary if installed, otherwise None."""
+    which_fn = getattr(shutil, "which", None)
+    if which_fn:
+        found = which_fn("curl")
+        if found:
+            return found
+    for candidate in ("/usr/bin/curl", "/bin/curl", "/usr/local/bin/curl"):
+        if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+            return candidate
+    return None
+
+
+def _run_curl(args, timeout_sec=CLOUD_TRANSFER_TIMEOUT):
+    """Runs curl subprocess cleanly (never shell=True) and returns (returncode, stdout, stderr)."""
+    proc = subprocess.Popen(
+        args,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    try:
+        out, err = proc.communicate(timeout=timeout_sec + 15)
+    except TypeError:
+        # Python 2 fallback without communicate(timeout=...)
+        out, err = proc.communicate()
+    except Exception:
+        try:
+            proc.kill()
+        except Exception:
+            pass
+        return 28, "", "curl timed out after %ds" % timeout_sec
+    out_txt = out.decode("utf-8", "ignore") if isinstance(out, bytes) else str(out)
+    err_txt = err.decode("utf-8", "ignore") if isinstance(err, bytes) else str(err)
+    return proc.returncode, out_txt.strip(), err_txt.strip()
+
+
+def _curl_upload_file(curl_bin, url, file_path, headers, timeout_sec=CLOUD_TRANSFER_TIMEOUT):
+    """Streams encrypted archive from disk via curl --data-binary @file (avoids RAM spike & urllib write timeout)."""
+    resp_tmp = "/tmp/mizou_curl_resp_%s.txt" % int(time.time() * 1000)
+    cmd = [
+        curl_bin, "-sS", "-k", "-L",
+        "-X", "POST",
+        "--connect-timeout", str(CLOUD_CONNECT_TIMEOUT),
+        "--max-time", str(timeout_sec),
+        "--data-binary", "@%s" % file_path,
+        "-o", resp_tmp,
+        "-w", "%{http_code}",
+    ]
+    for hk, hv in headers.items():
+        cmd.extend(["-H", "%s: %s" % (hk, hv)])
+    cmd.append(url)
+    try:
+        rc, code_str, err_txt = _run_curl(cmd, timeout_sec=timeout_sec)
+        body = ""
+        if os.path.isfile(resp_tmp):
+            with io.open(resp_tmp, "r", encoding="utf-8", errors="ignore") as rf:
+                body = rf.read()
+        try:
+            http_code = int((code_str or "0").strip()[-3:])
+        except Exception:
+            http_code = 0
+        if rc != 0:
+            if rc == 28:
+                return False, http_code, "curl upload timed out after %ds" % timeout_sec
+            return False, http_code, err_txt or ("curl failed with exit code %d" % rc)
+        if 200 <= http_code < 300:
+            return True, http_code, body
+        return False, http_code, "HTTP %d: %s" % (http_code, body or err_txt or "Upload rejected")
+    finally:
+        if os.path.isfile(resp_tmp):
+            try:
+                os.remove(resp_tmp)
+            except Exception:
+                pass
+
+
+def _curl_download_file(curl_bin, url, out_path, headers, timeout_sec=CLOUD_TRANSFER_TIMEOUT):
+    """Streams encrypted archive to disk via curl -o (handles 20-50MB+ safely)."""
+    cmd = [
+        curl_bin, "-sS", "-k", "-L",
+        "--connect-timeout", str(CLOUD_CONNECT_TIMEOUT),
+        "--max-time", str(timeout_sec),
+        "-o", out_path,
+        "-w", "%{http_code}",
+    ]
+    for hk, hv in headers.items():
+        cmd.extend(["-H", "%s: %s" % (hk, hv)])
+    cmd.append(url)
+    rc, code_str, err_txt = _run_curl(cmd, timeout_sec=timeout_sec)
+    try:
+        http_code = int((code_str or "0").strip()[-3:])
+    except Exception:
+        http_code = 0
+    if rc != 0:
+        if rc == 28:
+            return False, http_code, "curl download timed out after %ds" % timeout_sec
+        return False, http_code, err_txt or ("curl failed with exit code %d" % rc)
+    if 200 <= http_code < 300 and os.path.isfile(out_path) and os.path.getsize(out_path) > 0:
+        return True, http_code, ""
+    return False, http_code, "HTTP %d: %s" % (http_code, err_txt or "Download failed")
+
+
+def _curl_get_text(curl_bin, url, headers, timeout_sec=30):
+    resp_tmp = "/tmp/mizou_curl_get_%s.txt" % int(time.time() * 1000)
+    cmd = [
+        curl_bin, "-sS", "-k", "-L",
+        "--connect-timeout", str(min(15, timeout_sec)),
+        "--max-time", str(timeout_sec),
+        "-o", resp_tmp,
+        "-w", "%{http_code}",
+    ]
+    for hk, hv in headers.items():
+        cmd.extend(["-H", "%s: %s" % (hk, hv)])
+    cmd.append(url)
+    try:
+        rc, code_str, err_txt = _run_curl(cmd, timeout_sec=timeout_sec)
+        body = ""
+        if os.path.isfile(resp_tmp):
+            with io.open(resp_tmp, "r", encoding="utf-8", errors="ignore") as rf:
+                body = rf.read()
+        try:
+            http_code = int((code_str or "0").strip()[-3:])
+        except Exception:
+            http_code = 0
+        if rc != 0:
+            return False, http_code, err_txt or ("curl exit %d" % rc)
+        return (200 <= http_code < 300), http_code, body
+    finally:
+        if os.path.isfile(resp_tmp):
+            try:
+                os.remove(resp_tmp)
+            except Exception:
+                pass
+
+
 def upload_encrypted_backup(worker_url, archive_path, pin, backup_dir=None, image_info=""):
     """
     Encrypts the local backup archive (.tar.gz / .zip) using OpenSSL AES-256-CBC + PIN
     and POSTs it to Cloudflare Worker -> Cloudflare R2 (backups/{device_id}/latest.enc).
+    Uses curl with a 300s timeout (streams directly from disk) and falls back to urllib (300s) if curl is missing.
     """
     target_dir = resolve_backup_dir(backup_dir)
     init_operation_log(target_dir, "CLOUD VAULT UPLOAD (Item 10)")
@@ -168,8 +308,9 @@ def upload_encrypted_backup(worker_url, archive_path, pin, backup_dir=None, imag
             append_log(target_dir, "ERROR: %s" % enc_res.get("error"))
             return enc_res
 
-        with open(enc_tmp, "rb") as ef:
-            payload = ef.read()
+        enc_size_bytes = os.path.getsize(enc_tmp)
+        size_kb = max(1, enc_size_bytes // 1024)
+        size_mb = enc_size_bytes / (1024.0 * 1024.0)
 
         fmt = "zip" if archive_path.endswith(".zip") else "tar.gz"
         headers = {
@@ -182,26 +323,59 @@ def upload_encrypted_backup(worker_url, archive_path, pin, backup_dir=None, imag
             "X-Image-Info": str(image_info or "Enigma2"),
         }
         upload_url = "%s/upload" % base_url
-        append_log(target_dir, "Uploading encrypted archive (%d KB) to %s..." % (max(1, len(payload) // 1024), upload_url))
-        req = Request(upload_url, data=payload, headers=headers)
-        req.get_method = lambda: "POST"
-        ctx = _ssl_context()
-        resp = urlopen(req, timeout=45, context=ctx) if ctx else urlopen(req, timeout=45)
-        raw_resp = resp.read().decode("utf-8", "ignore")
+        curl_bin = _find_curl()
+
+        if curl_bin:
+            append_log(
+                target_dir,
+                "Uploading %.2f MB (%d KB) via curl (timeout %ds) to %s..."
+                % (size_mb, size_kb, CLOUD_TRANSFER_TIMEOUT, upload_url),
+            )
+            ok, _code, raw_resp = _curl_upload_file(
+                curl_bin, upload_url, enc_tmp, headers, timeout_sec=CLOUD_TRANSFER_TIMEOUT
+            )
+            if not ok:
+                append_log(target_dir, "ERROR during curl Cloud Upload: %s" % raw_resp)
+                return {"ok": False, "error": raw_resp}
+            transport = "curl"
+        else:
+            append_log(
+                target_dir,
+                "curl not found; falling back to urllib (timeout %ds) for %.2f MB upload..."
+                % (CLOUD_TRANSFER_TIMEOUT, size_mb),
+            )
+            with open(enc_tmp, "rb") as ef:
+                payload = ef.read()
+            req = Request(upload_url, data=payload, headers=headers)
+            req.get_method = lambda: "POST"
+            ctx = _ssl_context()
+            resp = (
+                urlopen(req, timeout=CLOUD_TRANSFER_TIMEOUT, context=ctx)
+                if ctx
+                else urlopen(req, timeout=CLOUD_TRANSFER_TIMEOUT)
+            )
+            raw_resp = resp.read().decode("utf-8", "ignore")
+            transport = "urllib"
+
         try:
             data = json.loads(raw_resp)
         except Exception:
             data = {"ok": True}
 
         r2_key = data.get("key", "backups/%s/latest.enc" % dev_id)
-        size_kb = max(1, len(payload) // 1024)
-        append_log(target_dir, "SUCCESS: Uploaded %s (%d KB) -> R2 %s (Device: %s)" % (os.path.basename(archive_path), size_kb, r2_key, short_id))
+        append_log(
+            target_dir,
+            "SUCCESS (%s): Uploaded %s (%.2f MB / %d KB) -> R2 %s (Device: %s)"
+            % (transport, os.path.basename(archive_path), size_mb, size_kb, r2_key, short_id),
+        )
         return {
             "ok": True,
             "device_id": dev_id,
             "short_id": short_id,
             "r2_key": r2_key,
             "size_kb": size_kb,
+            "size_mb": round(size_mb, 2),
+            "transport": transport,
             "archive_name": os.path.basename(archive_path),
             "format": fmt,
         }
@@ -238,11 +412,21 @@ def check_cloud_backup(worker_url):
         "User-Agent": "mizou1984backup/%s" % PLUGIN_VERSION,
         "X-Device-ID": dev_id,
     }
+    check_url = "%s/check" % base_url
     try:
-        req = Request("%s/check" % base_url, headers=headers)
-        ctx = _ssl_context()
-        resp = urlopen(req, timeout=15, context=ctx) if ctx else urlopen(req, timeout=15)
-        info = json.loads(resp.read().decode("utf-8", "ignore"))
+        curl_bin = _find_curl()
+        if curl_bin:
+            ok, http_code, body = _curl_get_text(curl_bin, check_url, headers, timeout_sec=30)
+            if http_code == 404:
+                return {"ok": True, "found": False, "device_id": dev_id, "short_id": short_id}
+            if not ok:
+                return {"ok": False, "found": False, "device_id": dev_id, "short_id": short_id, "error": body or ("HTTP %d" % http_code)}
+            info = json.loads(body)
+        else:
+            req = Request(check_url, headers=headers)
+            ctx = _ssl_context()
+            resp = urlopen(req, timeout=30, context=ctx) if ctx else urlopen(req, timeout=30)
+            info = json.loads(resp.read().decode("utf-8", "ignore"))
         info["device_id"] = dev_id
         info["short_id"] = short_id
         return info
@@ -256,8 +440,9 @@ def check_cloud_backup(worker_url):
 
 def restore_from_cloud(worker_url, pin, backup_dir=None, protect_hardware=False, archive_meta=None):
     """
-    0H Step 2: Downloads backups/{device_id}/latest.enc from Cloudflare Worker,
-    decrypts locally with OpenSSL + PIN, and invokes instant_restore.
+    0H Step 2: Downloads backups/{device_id}/latest.enc from Cloudflare Worker
+    via curl (300s timeout, urllib fallback), decrypts locally with OpenSSL + PIN,
+    and invokes instant_restore.
     """
     target_dir = resolve_backup_dir(backup_dir)
     init_operation_log(target_dir, "CLOUD VAULT 0H RESTORE")
@@ -277,13 +462,29 @@ def restore_from_cloud(worker_url, pin, backup_dir=None, protect_hardware=False,
             "User-Agent": "mizou1984backup/%s" % PLUGIN_VERSION,
             "X-Device-ID": dev_id,
         }
-        req = Request("%s/download" % base_url, headers=headers)
-        ctx = _ssl_context()
-        resp = urlopen(req, timeout=45, context=ctx) if ctx else urlopen(req, timeout=45)
-        enc_data = resp.read()
-        with open(enc_tmp, "wb") as ef:
-            ef.write(enc_data)
-        append_log(target_dir, "Downloaded encrypted vault (%d KB) for %s" % (max(1, len(enc_data) // 1024), short_device_id(dev_id)))
+        dl_url = "%s/download" % base_url
+        curl_bin = _find_curl()
+        if curl_bin:
+            append_log(target_dir, "Downloading vault via curl (timeout %ds)..." % CLOUD_TRANSFER_TIMEOUT)
+            ok, _code, err_txt = _curl_download_file(curl_bin, dl_url, enc_tmp, headers, timeout_sec=CLOUD_TRANSFER_TIMEOUT)
+            if not ok:
+                append_log(target_dir, "ERROR during curl download: %s" % err_txt)
+                return {"ok": False, "error": err_txt}
+            dl_kb = max(1, os.path.getsize(enc_tmp) // 1024)
+        else:
+            append_log(target_dir, "curl not found; downloading via urllib (timeout %ds)..." % CLOUD_TRANSFER_TIMEOUT)
+            req = Request(dl_url, headers=headers)
+            ctx = _ssl_context()
+            resp = (
+                urlopen(req, timeout=CLOUD_TRANSFER_TIMEOUT, context=ctx)
+                if ctx
+                else urlopen(req, timeout=CLOUD_TRANSFER_TIMEOUT)
+            )
+            enc_data = resp.read()
+            with open(enc_tmp, "wb") as ef:
+                ef.write(enc_data)
+            dl_kb = max(1, len(enc_data) // 1024)
+        append_log(target_dir, "Downloaded encrypted vault (%d KB) for %s" % (dl_kb, short_device_id(dev_id)))
 
         dec_res = decrypt_archive_with_pin(enc_tmp, dec_tmp, pin)
         if not dec_res.get("ok"):

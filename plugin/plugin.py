@@ -35,6 +35,7 @@ from .scanner import (
     summarize_scan,
     discover_installed_plugins,
     discover_installed_skins,
+    format_size,
     save_backup_selection,
 )
 from .backup_engine import (
@@ -336,7 +337,8 @@ class Mizou1984PluginSelectorScreen(Screen):
                 tag = "System"
             else:
                 tag = "Plugin"
-            entries.append(("%s [%s] %s" % (mark, tag, item["name"]), idx))
+            size_label = item.get("size_str") or format_size(item.get("size_bytes", 0))
+            entries.append(("%s [%s] %s [%s]" % (mark, tag, item["name"], size_label), idx))
         if not entries:
             entries = [(tr("ps_empty"), None)]
         self["ps_list"].setList(entries)
@@ -348,7 +350,12 @@ class Mizou1984PluginSelectorScreen(Screen):
 
         p_cnt = sum(1 for p in self.plugin_items if p.get("selected"))
         s_cnt = sum(1 for s in self.skin_items if s.get("selected"))
-        self["ps_summary"].setText(tr("ps_summary_fmt") % (p_cnt, s_cnt, self.filter_mode.upper()))
+        sel_bytes = (
+            sum(p.get("size_bytes", 0) for p in self.plugin_items if p.get("selected"))
+            + sum(s.get("size_bytes", 0) for s in self.skin_items if s.get("selected"))
+        )
+        base_summary = tr("ps_summary_fmt") % (p_cnt, s_cnt, self.filter_mode.upper())
+        self["ps_summary"].setText("%s | %s" % (base_summary, format_size(sel_bytes)))
         self["key_yellow"].setText(tr("ps_filter_btn") % self.filter_mode.upper())
 
     def toggle_current(self):
@@ -956,6 +963,8 @@ class Mizou1984MainScreen(Screen):
 
         self["op_progress"].setValue(100)
         ok_msg = tr("cloud_upload_ok") % (res["short_id"], res["r2_key"], res["size_kb"])
+        if res.get("size_mb") is not None and res.get("transport"):
+            ok_msg += "\n%.2f MB (%s · 300s)" % (res["size_mb"], res["transport"])
         self["detail_box"].setText(ok_msg)
         _smart_notify(self.session, ok_msg)
         self.session.open(MessageBox, ok_msg, MessageBox.TYPE_INFO)

@@ -269,13 +269,73 @@ FULL_SCAN_FOLDERS = [
 ]
 
 MAX_SCAN_FILE_BYTES = 25 * 1024 * 1024
+SKIP_DIRS = (
+    "__pycache__",
+    ".git",
+    "cache",
+    ".cache",
+    "caches",
+    "images_cache",
+    "picons_cache",
+    "tmp",
+    "temp",
+    "locale",
+    "locales",
+    "po",
+)
 SKIP_FILENAMES = (
     "epg.dat",
     "settings.bak_mizou",
     "settings.mizou_tmp",
     "mizou1984_last.log",
 )
-SKIP_EXTENSIONS = (".tar.gz", ".zip", ".ipk", ".log", ".bak", ".pyc", ".pyo")
+SKIP_EXTENSIONS = (".tar.gz", ".zip", ".ipk", ".log", ".bak", ".pyc", ".pyo", ".mo", ".po")
+
+
+def _is_skipped_dir(dirname):
+    low = str(dirname or "").lower()
+    return low in SKIP_DIRS or low.endswith("_cache") or low.endswith(".cache")
+
+
+def format_size(num_bytes):
+    """Formats byte size into human-readable MB or KB (e.g. '35.5 MB' or '640.0 KB')."""
+    try:
+        val = float(max(0, num_bytes))
+    except Exception:
+        val = 0.0
+    if val >= 1024.0 * 1024.0:
+        return "%.1f MB" % (val / (1024.0 * 1024.0))
+    if val >= 1024.0:
+        return "%.1f KB" % (val / 1024.0)
+    return "%d B" % int(val)
+
+
+def get_dir_size(dir_path):
+    """Calculates total size in bytes of a folder, skipping cache/locale/__pycache__."""
+    total = 0
+    if not dir_path or not os.path.isdir(dir_path):
+        return 0
+    try:
+        for root, dirs, files in os.walk(dir_path, followlinks=False):
+            dirs[:] = [d for d in dirs if not _is_skipped_dir(d)]
+            for fname in files:
+                low = fname.lower()
+                if fname in SKIP_FILENAMES or low.endswith(SKIP_EXTENSIONS) or low.startswith("enigma2_crash"):
+                    continue
+                fpath = os.path.join(root, fname)
+                try:
+                    if os.path.isfile(fpath):
+                        total += os.path.getsize(fpath)
+                except Exception:
+                    pass
+    except Exception:
+        pass
+    return total
+
+
+def get_dir_size_str(dir_path):
+    """Returns formatted folder size string (e.g. '35.5 MB' or '840.0 KB')."""
+    return format_size(get_dir_size(dir_path))
 
 
 def _safe_read_text(path):
@@ -323,13 +383,14 @@ def discover_installed_plugins():
     """
     Dynamically scans /usr/lib/enigma2/python/Plugins/Extensions/ for installed plugins.
     Core system plugins (MediaPlayer, PicturePlayer, GraphMultiEPG...) default to unchecked (False).
+    Includes calculated folder size (excluding cache/locale/__pycache__).
     """
     saved = load_backup_selection().get("plugins", {})
     items = []
     if not os.path.isdir(EXTENSIONS_ROOT):
         return items
     for name in sorted(os.listdir(EXTENSIONS_ROOT), key=lambda s: s.lower()):
-        if name.startswith(".") or name == "__pycache__":
+        if name.startswith(".") or _is_skipped_dir(name):
             continue
         full_path = os.path.join(EXTENSIONS_ROOT, name)
         if not os.path.isdir(full_path):
@@ -339,12 +400,15 @@ def discover_installed_plugins():
             selected = bool(saved[name])
         else:
             selected = not is_system
+        size_bytes = get_dir_size(full_path)
         items.append({
             "name": name,
             "path": full_path,
             "kind": "plugin",
             "is_system": is_system,
             "selected": selected,
+            "size_bytes": size_bytes,
+            "size_str": format_size(size_bytes),
         })
     return items
 
@@ -353,13 +417,14 @@ def discover_installed_skins():
     """
     Dynamically scans /usr/share/enigma2/ for installed Enigma2 Skins.
     Excludes non-skin resource dirs and defaults skin_default to False unless chosen.
+    Includes calculated folder size (excluding cache/locale/__pycache__).
     """
     saved = load_backup_selection().get("skins", {})
     items = []
     if not os.path.isdir(SKINS_ROOT):
         return items
     for name in sorted(os.listdir(SKINS_ROOT), key=lambda s: s.lower()):
-        if name.startswith(".") or name in SYSTEM_NON_SKIN_DIRS:
+        if name.startswith(".") or name in SYSTEM_NON_SKIN_DIRS or _is_skipped_dir(name):
             continue
         full_path = os.path.join(SKINS_ROOT, name)
         if not os.path.isdir(full_path):
@@ -376,12 +441,15 @@ def discover_installed_skins():
             selected = bool(saved[name])
         else:
             selected = not is_system
+        size_bytes = get_dir_size(full_path)
         items.append({
             "name": name,
             "path": full_path,
             "kind": "skin",
             "is_system": is_system,
             "selected": selected,
+            "size_bytes": size_bytes,
+            "size_str": format_size(size_bytes),
         })
     return items
 
@@ -466,7 +534,7 @@ def _should_skip_file(fpath):
 def _collect_dir(dir_path):
     found = []
     for root, dirs, files in os.walk(dir_path, followlinks=True):
-        dirs[:] = [d for d in dirs if d != "__pycache__"]
+        dirs[:] = [d for d in dirs if not _is_skipped_dir(d)]
         for fname in files:
             full_path = os.path.join(root, fname)
             if os.path.isfile(full_path) and not _should_skip_file(full_path):

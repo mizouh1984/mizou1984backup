@@ -1,7 +1,7 @@
-# EN translation catalog for mizou1984backup v1.4.0
+# EN translation catalog for mizou1984backup v1.4.1
 msgid ""
 msgstr ""
-"Project-Id-Version: mizou1984backup 1.4.0\n"
+"Project-Id-Version: mizou1984backup 1.4.1\n"
 "Language: en\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
