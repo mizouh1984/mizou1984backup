@@ -78,20 +78,39 @@ def _smart_notify(session, text, kind="info"):
         pass
 
 
+_SKIN_XML_CACHE = None
+
+
+def _get_effective_skin_res():
+    mode = "auto"
+    try:
+        mode = config.plugins.mizou1984backup.skin_mode.value
+    except Exception:
+        pass
+    if mode in ("fhd", "wqhd"):
+        return mode
+    try:
+        if getDesktop(0).size().width() >= 2200:
+            return "wqhd"
+    except Exception:
+        pass
+    return "fhd"
+
+
 def _load_screen_skin(screen_name):
-    skin_path = os.path.join(os.path.dirname(__file__), "skin.xml")
-    if os.path.isfile(skin_path):
-        with open(skin_path, "r") as f:
-            content = f.read()
-
-        width = 1920
-        try:
-            width = getDesktop(0).size().width()
-        except Exception:
-            pass
-
+    global _SKIN_XML_CACHE
+    if _SKIN_XML_CACHE is None:
+        skin_path = os.path.join(os.path.dirname(__file__), "skin.xml")
+        if os.path.isfile(skin_path):
+            with open(skin_path, "r") as f:
+                _SKIN_XML_CACHE = f.read()
+        else:
+            _SKIN_XML_CACHE = ""
+    content = _SKIN_XML_CACHE
+    if content:
+        res_mode = _get_effective_skin_res()
         target_name = screen_name
-        if width >= 2400 and ('<screen name="%s_WQHD"' % screen_name) in content:
+        if res_mode == "wqhd" and ('<screen name="%s_WQHD"' % screen_name) in content:
             target_name = "%s_WQHD" % screen_name
 
         marker = '<screen name="%s"' % target_name
@@ -110,9 +129,8 @@ class Mizou1984PinScreen(Screen):
     Native Enigma2 remote-friendly 0-9 PIN entry dialog.
     Replaces InputBox(type=Input.PIN) which can silently close empty on OpenATV/OpenPLi/OpenBH.
     """
-    skin = _load_screen_skin("Mizou1984PinScreen")
-
     def __init__(self, session, prompt_text=""):
+        self.skin = _load_screen_skin("Mizou1984PinScreen")
         Screen.__init__(self, session)
         self.session = session
         self.pin_value = ""
@@ -200,9 +218,8 @@ class Mizou1984PinScreen(Screen):
 
 
 class Mizou1984LogScreen(Screen):
-    skin = _load_screen_skin("Mizou1984LogScreen")
-
     def __init__(self, session):
+        self.skin = _load_screen_skin("Mizou1984LogScreen")
         Screen.__init__(self, session)
         self["log_title"] = Label(tr("logs_title"))
         self["log_text"] = Label("")
@@ -226,9 +243,8 @@ class Mizou1984LogScreen(Screen):
 
 
 class Mizou1984SetupScreen(ConfigListScreen, Screen):
-    skin = _load_screen_skin("Mizou1984SetupScreen")
-
     def __init__(self, session):
+        self.skin = _load_screen_skin("Mizou1984SetupScreen")
         Screen.__init__(self, session)
         self["setup_title"] = Label(tr("setup_title"))
         self["key_red"] = Label(tr("key_back"))
@@ -236,6 +252,7 @@ class Mizou1984SetupScreen(ConfigListScreen, Screen):
 
         entries = [
             getConfigListEntry(tr("cfg_lang"), config.plugins.mizou1984backup.language),
+            getConfigListEntry(tr("cfg_skin_mode"), config.plugins.mizou1984backup.skin_mode),
             getConfigListEntry(tr("cfg_preset"), config.plugins.mizou1984backup.backup_preset),
             getConfigListEntry(tr("cfg_dir"), config.plugins.mizou1984backup.backup_dir),
             getConfigListEntry(tr("cfg_format"), config.plugins.mizou1984backup.compression_format),
@@ -248,8 +265,6 @@ class Mizou1984SetupScreen(ConfigListScreen, Screen):
             getConfigListEntry(tr("cfg_backup_softcams_full"), config.plugins.mizou1984backup.backup_softcams_full),
             getConfigListEntry(tr("cfg_autoupdate"), config.plugins.mizou1984backup.auto_update),
             getConfigListEntry(tr("cfg_e2store"), config.plugins.mizou1984backup.e2store_enabled),
-            getConfigListEntry(tr("cfg_e2store_repo"), config.plugins.mizou1984backup.e2store_repo),
-            getConfigListEntry(tr("cfg_cloud_worker"), config.plugins.mizou1984backup.cloud_worker_url),
             getConfigListEntry(tr("cfg_cdn"), config.plugins.mizou1984backup.use_jsdelivr_cdn),
         ]
         ConfigListScreen.__init__(self, entries, session=session)
@@ -282,9 +297,8 @@ class Mizou1984PluginSelectorScreen(Screen):
     Dynamic Plugins & Skins Selector (PluginSelectorScreen).
     OK: Toggle [✓]/[ ] | Blue: Select All / Unselect All | Yellow: Filter | Green: Save & Backup.
     """
-    skin = _load_screen_skin("Mizou1984PluginSelectorScreen")
-
     def __init__(self, session):
+        self.skin = _load_screen_skin("Mizou1984PluginSelectorScreen")
         Screen.__init__(self, session)
         self.session = session
         self.filter_mode = "all"
@@ -400,9 +414,8 @@ PluginSelectorScreen = Mizou1984PluginSelectorScreen
 
 
 class Mizou1984BackupPickerScreen(Screen):
-    skin = _load_screen_skin("Mizou1984BackupPickerScreen")
-
     def __init__(self, session):
+        self.skin = _load_screen_skin("Mizou1984BackupPickerScreen")
         Screen.__init__(self, session)
         self.session = session
         self.archives = list_backups(config.plugins.mizou1984backup.backup_dir.value)
@@ -567,9 +580,8 @@ class Mizou1984BackupPickerScreen(Screen):
 
 
 class Mizou1984InstallerScreen(Screen):
-    skin = _load_screen_skin("Mizou1984InstallerScreen")
-
     def __init__(self, session):
+        self.skin = _load_screen_skin("Mizou1984InstallerScreen")
         Screen.__init__(self, session)
         self.session = session
         self.plugins = load_favorite_plugins()
@@ -607,9 +619,8 @@ class Mizou1984InstallerScreen(Screen):
 
 
 class Mizou1984MainScreen(Screen):
-    skin = _load_screen_skin("Mizou1984MainScreen")
-
     def __init__(self, session):
+        self.skin = _load_screen_skin("Mizou1984MainScreen")
         Screen.__init__(self, session)
         self.session = session
         self["header_title"] = Label("")
@@ -663,11 +674,11 @@ class Mizou1984MainScreen(Screen):
         free_mb = get_free_space_mb(bdir)
         py_ver = "Py%d.%d" % (sys.version_info[0], sys.version_info[1])
         fmt = config.plugins.mizou1984backup.compression_format.value.upper()
-        e2_state = "ON" if config.plugins.mizou1984backup.e2store_enabled.value else "OFF"
+        res_label = "WQHD" if _get_effective_skin_res() == "wqhd" else "Full-HD"
 
         self["header_title"].setText(tr("app_title"))
         self["version_label"].setText("v%s | %s | %d MB Free" % (PLUGIN_VERSION, py_ver, free_mb))
-        self["status_banner"].setText(tr("storage_banner") % (bdir, free_mb, fmt, e2_state))
+        self["status_banner"].setText(tr("storage_banner") % (bdir, free_mb, fmt, res_label))
         self["op_progress"].setValue(0)
 
         entries = [
@@ -683,6 +694,7 @@ class Mizou1984MainScreen(Screen):
             (tr("menu_setup"), "setup"),
             (tr("menu_cloud_upload"), "cloud_upload"),
             (tr("menu_cloud_0h"), "cloud_0h"),
+            (tr("menu_skin_mode") % res_label, "toggle_skin"),
         ]
         self["menu_list"].setList(entries)
         self["key_red"].setText(tr("key_red"))
@@ -701,15 +713,16 @@ class Mizou1984MainScreen(Screen):
             if archives
             else "---"
         )
+        res_label = "WQHD 4K" if _get_effective_skin_res() == "wqhd" else "Full-HD 1080p"
         return (
-            "mizou1984backup v%s (Python 3 · FHD & WQHD 4K · Cloud Vault)\n\n"
-            "Device ID: %s | R2: backups/%s/latest.enc\n"
+            "mizou1984backup v%s (Python 3 · %s)\n\n"
+            "Device ID: %s\n"
             "Latest Archive: %s\n"
             "Info: %s\n"
             "Saved Archives: %d | Plugins Queue: %d\n\n"
-            "- Item 10: OpenSSL PIN Encrypt & Upload to Cloudflare Worker + R2.\n"
-            "- 0H Cloud Restore: Auto-detect via X-Device-ID & decrypt locally."
-        ) % (PLUGIN_VERSION, short_device_id(), get_device_id(), latest, latest_meta, len(archives), len(load_favorite_plugins()))
+            "- Item 10: OpenSSL PIN Encrypt & Cloud Upload.\n"
+            "- 0H Cloud Restore: Auto-detect Hardware Device ID & decrypt locally."
+        ) % (PLUGIN_VERSION, res_label, short_device_id(), latest, latest_meta, len(archives), len(load_favorite_plugins()))
 
     def silent_update_notice(self):
         if getattr(self, "_update_prompt_shown", False):
@@ -718,8 +731,8 @@ class Mizou1984MainScreen(Screen):
         if info.get("ok") and info.get("has_update"):
             self._update_prompt_shown = True
             self._pending_update = info
-            self["version_label"].setText("v%s -> v%s (%s)" % (PLUGIN_VERSION, info["remote_version"], info.get("mirror", "GitHub")))
-            prompt = tr("update_available") % (info["remote_version"], info.get("mirror", "GitHub"), info.get("changelog", ""))
+            self["version_label"].setText("v%s -> v%s" % (PLUGIN_VERSION, info["remote_version"]))
+            prompt = tr("update_available") % (info["remote_version"], info.get("changelog", ""))
             self["detail_box"].setText(prompt)
             self.session.openWithCallback(self._confirm_update, MessageBox, prompt, MessageBox.TYPE_YESNO)
 
@@ -752,6 +765,17 @@ class Mizou1984MainScreen(Screen):
             self.do_cloud_upload()
         elif act == "cloud_0h":
             self.do_cloud_0h_restore()
+        elif act == "toggle_skin":
+            self.do_toggle_skin_mode()
+
+    def do_toggle_skin_mode(self):
+        cur = _get_effective_skin_res()
+        next_mode = "fhd" if cur == "wqhd" else "wqhd"
+        config.plugins.mizou1984backup.skin_mode.value = next_mode
+        config.plugins.mizou1984backup.skin_mode.save()
+        label = "WQHD" if next_mode == "wqhd" else "Full-HD"
+        _smart_notify(self.session, tr("skin_switched_fmt") % label)
+        self.close("reopen_skin")
 
     def open_plugin_selector(self):
         self.session.openWithCallback(self._on_plugin_selector_done, Mizou1984PluginSelectorScreen)
@@ -859,14 +883,7 @@ class Mizou1984MainScreen(Screen):
         self["op_progress"].setValue(50)
         res = sync_with_e2store(config.plugins.mizou1984backup.backup_dir.value)
         self["op_progress"].setValue(100)
-        self["detail_box"].setText(
-            tr("e2store_done")
-            % (
-                res.get("jsdelivr_url", ""),
-                res.get("github_raw_url", ""),
-                res.get("status", ""),
-            )
-        )
+        self["detail_box"].setText(tr("e2store_done") % res.get("status", ""))
 
     def do_check_update(self):
         self["op_progress"].setValue(35)
@@ -879,12 +896,12 @@ class Mizou1984MainScreen(Screen):
             return
         self["op_progress"].setValue(100)
         if not info.get("has_update"):
-            up_msg = tr("update_up_to_date") % (info["current_version"], info.get("mirror", "GitHub"))
+            up_msg = tr("update_up_to_date") % info["current_version"]
             self["detail_box"].setText(up_msg)
             self.session.open(MessageBox, up_msg, MessageBox.TYPE_INFO)
             return
         self._pending_update = info
-        prompt = tr("update_available") % (info["remote_version"], info.get("mirror", "GitHub"), info.get("changelog", ""))
+        prompt = tr("update_available") % (info["remote_version"], info.get("changelog", ""))
         self["detail_box"].setText(prompt)
         self.session.openWithCallback(self._confirm_update, MessageBox, prompt, MessageBox.TYPE_YESNO)
 
@@ -944,7 +961,7 @@ class Mizou1984MainScreen(Screen):
         self._execute_cloud_upload(clean_pin)
 
     def _execute_cloud_upload(self, clean_pin):
-        worker_url = _normalize_worker_url(config.plugins.mizou1984backup.cloud_worker_url.value)
+        worker_url = _normalize_worker_url(CLOUD_WORKER_URL)
         arch = getattr(self, "_pending_cloud_archive", None)
         res = upload_encrypted_backup(
             worker_url=worker_url,
@@ -962,7 +979,7 @@ class Mizou1984MainScreen(Screen):
             return
 
         self["op_progress"].setValue(100)
-        ok_msg = tr("cloud_upload_ok") % (res["short_id"], res["r2_key"], res["size_kb"])
+        ok_msg = tr("cloud_upload_ok") % (res["short_id"], res["size_kb"])
         if res.get("size_mb") is not None and res.get("transport"):
             ok_msg += "\n%.2f MB (%s · 300s)" % (res["size_mb"], res["transport"])
         self["detail_box"].setText(ok_msg)
@@ -978,7 +995,7 @@ class Mizou1984MainScreen(Screen):
 
 
 def run_cloud_0h_restore_flow(session, worker_url=None, on_done_text=None, progress_bar=None):
-    wurl = _normalize_worker_url(worker_url or config.plugins.mizou1984backup.cloud_worker_url.value)
+    wurl = _normalize_worker_url(worker_url or CLOUD_WORKER_URL)
     if progress_bar is not None:
         progress_bar.setValue(25)
     check = check_cloud_backup(wurl)
@@ -1060,7 +1077,10 @@ def run_cloud_0h_restore_flow(session, worker_url=None, on_done_text=None, progr
 
 
 def main(session, **kwargs):
-    session.open(Mizou1984MainScreen)
+    def _on_close(action=None):
+        if action == "reopen_skin":
+            main(session)
+    session.openWithCallback(_on_close, Mizou1984MainScreen)
 
 
 def Plugins(**kwargs):

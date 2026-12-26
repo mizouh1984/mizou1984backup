@@ -292,9 +292,12 @@ SKIP_FILENAMES = (
 SKIP_EXTENSIONS = (".tar.gz", ".zip", ".ipk", ".log", ".bak", ".pyc", ".pyo", ".mo", ".po")
 
 
+_SKIP_DIRS_SET = frozenset(SKIP_DIRS)
+
+
 def _is_skipped_dir(dirname):
     low = str(dirname or "").lower()
-    return low in SKIP_DIRS or low.endswith("_cache") or low.endswith(".cache")
+    return low in _SKIP_DIRS_SET or low.endswith("_cache") or low.endswith(".cache")
 
 
 def format_size(num_bytes):
@@ -311,10 +314,38 @@ def format_size(num_bytes):
 
 
 def get_dir_size(dir_path):
-    """Calculates total size in bytes of a folder, skipping cache/locale/__pycache__."""
+    """Fast folder size calculator using os.scandir() (Py3) with os.walk() fallback (Py2)."""
     total = 0
     if not dir_path or not os.path.isdir(dir_path):
         return 0
+    if hasattr(os, "scandir"):
+        stack = [dir_path]
+        while stack:
+            cur = stack.pop()
+            try:
+                it = os.scandir(cur)
+                try:
+                    for entry in it:
+                        name = entry.name
+                        if entry.is_dir(follow_symlinks=False):
+                            if not _is_skipped_dir(name):
+                                stack.append(entry.path)
+                        elif entry.is_file(follow_symlinks=False):
+                            low = name.lower()
+                            if name in SKIP_FILENAMES or low.endswith(SKIP_EXTENSIONS) or low.startswith("enigma2_crash"):
+                                continue
+                            try:
+                                total += entry.stat(follow_symlinks=False).st_size
+                            except Exception:
+                                pass
+                finally:
+                    try:
+                        it.close()
+                    except Exception:
+                        pass
+            except Exception:
+                pass
+        return total
     try:
         for root, dirs, files in os.walk(dir_path, followlinks=False):
             dirs[:] = [d for d in dirs if not _is_skipped_dir(d)]
@@ -324,8 +355,7 @@ def get_dir_size(dir_path):
                     continue
                 fpath = os.path.join(root, fname)
                 try:
-                    if os.path.isfile(fpath):
-                        total += os.path.getsize(fpath)
+                    total += os.path.getsize(fpath)
                 except Exception:
                     pass
     except Exception:
@@ -379,11 +409,10 @@ def save_backup_selection(plugins_map, skins_map, include_skin_extras=True):
         return False
 
 
-def discover_installed_plugins():
+def discover_installed_plugins(compute_sizes=True):
     """
     Dynamically scans /usr/lib/enigma2/python/Plugins/Extensions/ for installed plugins.
-    Core system plugins (MediaPlayer, PicturePlayer, GraphMultiEPG...) default to unchecked (False).
-    Includes calculated folder size (excluding cache/locale/__pycache__).
+    Pass compute_sizes=False for fast scans when directory sizes aren't displayed.
     """
     saved = load_backup_selection().get("plugins", {})
     items = []
@@ -396,11 +425,8 @@ def discover_installed_plugins():
         if not os.path.isdir(full_path):
             continue
         is_system = name in SYSTEM_CORE_PLUGINS
-        if name in saved:
-            selected = bool(saved[name])
-        else:
-            selected = not is_system
-        size_bytes = get_dir_size(full_path)
+        selected = bool(saved[name]) if name in saved else (not is_system)
+        size_bytes = get_dir_size(full_path) if compute_sizes else 0
         items.append({
             "name": name,
             "path": full_path,
@@ -408,16 +434,15 @@ def discover_installed_plugins():
             "is_system": is_system,
             "selected": selected,
             "size_bytes": size_bytes,
-            "size_str": format_size(size_bytes),
+            "size_str": format_size(size_bytes) if compute_sizes else "",
         })
     return items
 
 
-def discover_installed_skins():
+def discover_installed_skins(compute_sizes=True):
     """
     Dynamically scans /usr/share/enigma2/ for installed Enigma2 Skins.
-    Excludes non-skin resource dirs and defaults skin_default to False unless chosen.
-    Includes calculated folder size (excluding cache/locale/__pycache__).
+    Pass compute_sizes=False for fast scans when directory sizes aren't displayed.
     """
     saved = load_backup_selection().get("skins", {})
     items = []
@@ -437,11 +462,8 @@ def discover_installed_skins():
         if not has_skin_xml:
             continue
         is_system = name in SYSTEM_CORE_SKINS
-        if name in saved:
-            selected = bool(saved[name])
-        else:
-            selected = not is_system
-        size_bytes = get_dir_size(full_path)
+        selected = bool(saved[name]) if name in saved else (not is_system)
+        size_bytes = get_dir_size(full_path) if compute_sizes else 0
         items.append({
             "name": name,
             "path": full_path,
@@ -449,7 +471,7 @@ def discover_installed_skins():
             "is_system": is_system,
             "selected": selected,
             "size_bytes": size_bytes,
-            "size_str": format_size(size_bytes),
+            "size_str": format_size(size_bytes) if compute_sizes else "",
         })
     return items
 
@@ -640,7 +662,7 @@ def _scan_plugin_extension_keys():
     return found
 
 
-def scan_system(include_channels=True, include_plugins=True, include_skins=True, include_softcams=True):
+def scan_system(include_channels=True, include_plugins=True, include_skins=True, include_softcams=True, pre_plugins=None, pre_skins=None):
     """
     Python 3 compatible full Enigma2 receiver scanner (following symlinks):
     - Tuner & Satellite configs (/etc/enigma2/settings, unicable.xml, satellites.xml)
@@ -698,14 +720,16 @@ def scan_system(include_channels=True, include_plugins=True, include_skins=True,
 
     # Selected Plugins from Extensions/ (ONLY True selections from PluginSelectorScreen!)
     if include_plugins:
-        for plug in discover_installed_plugins():
+        plug_list = pre_plugins if pre_plugins is not None else discover_installed_plugins(compute_sizes=False)
+        for plug in plug_list:
             if plug.get("selected"):
                 for fpath in _collect_dir(plug["path"]):
                     _add_file(fpath, "Plugin: %s" % plug["name"], "plugin_ext")
 
     # Selected Skins + Renderers + Converters + Fonts + skin_user.xml
     if include_skins:
-        for sk in discover_installed_skins():
+        skin_list = pre_skins if pre_skins is not None else discover_installed_skins(compute_sizes=False)
+        for sk in skin_list:
             if sk.get("selected"):
                 for fpath in _collect_dir(sk["path"]):
                     _add_file(fpath, "Skin: %s" % sk["name"], "skin")

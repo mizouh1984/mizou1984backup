@@ -32,11 +32,83 @@ def _read_first_existing(paths):
     return ""
 
 
+_CACHED_DEVICE_ID = None
+_CACHED_LEGACY_ID = None
+_VIRTUAL_NIC_PREFIXES = ("lo", "sit", "tun", "tap", "veth", "docker", "br-", "wg")
+
+
+def _read_hw_mac():
+    """Reads permanent hardware NIC MAC address (ignores virtual NICs and zero MACs)."""
+    candidates = [
+        "/sys/class/net/eth0/address",
+        "/sys/class/net/eth1/address",
+        "/sys/class/net/wlan0/address",
+    ]
+    net_root = "/sys/class/net"
+    if os.path.isdir(net_root):
+        try:
+            for iface in sorted(os.listdir(net_root)):
+                if iface.startswith(_VIRTUAL_NIC_PREFIXES):
+                    continue
+                addr_path = os.path.join(net_root, iface, "address")
+                if addr_path not in candidates:
+                    candidates.append(addr_path)
+        except Exception:
+            pass
+    for p in candidates:
+        val = _read_first_existing([p]).lower()
+        if val and val not in ("00:00:00:00:00:00", "ff:ff:ff:ff:ff:ff") and ":" in val:
+            return val
+    return ""
+
+
+def _read_hw_box():
+    """Reads persistent STB hardware model/board (never /etc/hostname which resets on flash)."""
+    return _read_first_existing([
+        "/proc/stb/info/boxtype",
+        "/proc/stb/info/model",
+        "/proc/stb/info/hwmodel",
+        "/proc/stb/info/vumodel",
+        "/proc/stb/info/chipset",
+    ]).lower()
+
+
+def _read_hw_serial():
+    """Reads persistent hardware serial number if exposed by kernel driver."""
+    for p in ("/proc/stb/info/sn", "/proc/stb/info/serial", "/proc/device-tree/serial-number"):
+        if os.path.isfile(p):
+            try:
+                with open(p, "rb") as f:
+                    raw = f.read().replace(b"\x00", b"").decode("utf-8", "ignore").strip()
+                if raw:
+                    return raw.lower()
+            except Exception:
+                pass
+    return ""
+
+
 def get_device_id():
     """
-    Computes a deterministic hardware fingerprint (X-Device-ID) for this Enigma2 box
-    without leaking raw MAC addresses over the wire.
+    Computes a PERMANENT hardware fingerprint (X-Device-ID) that stays IDENTICAL
+    after flashing a fresh Enigma2 image (never uses /etc/machine-id or /etc/hostname).
     """
+    global _CACHED_DEVICE_ID
+    if _CACHED_DEVICE_ID:
+        return _CACHED_DEVICE_ID
+    mac = _read_hw_mac()
+    box = _read_hw_box()
+    serial = _read_hw_serial()
+    raw_seed = "%s|%s|%s|mizou1984_hw_v2" % (mac, box, serial)
+    digest = hashlib.sha256(raw_seed.encode("utf-8")).hexdigest()
+    _CACHED_DEVICE_ID = digest[:24]
+    return _CACHED_DEVICE_ID
+
+
+def get_legacy_device_id():
+    """Legacy v1.0-v1.4.1 ID (included machine-id/hostname) used ONLY as read fallback on /check."""
+    global _CACHED_LEGACY_ID
+    if _CACHED_LEGACY_ID:
+        return _CACHED_LEGACY_ID
     mac = _read_first_existing([
         "/sys/class/net/eth0/address",
         "/sys/class/net/wlan0/address",
@@ -50,7 +122,8 @@ def get_device_id():
     mach = _read_first_existing(["/etc/machine-id", "/var/lib/dbus/machine-id"])
     raw_seed = "%s|%s|%s|mizou1984_vault" % (mac.lower(), box.lower(), mach.lower())
     digest = hashlib.sha256(raw_seed.encode("utf-8")).hexdigest()
-    return digest[:24]
+    _CACHED_LEGACY_ID = digest[:24]
+    return _CACHED_LEGACY_ID
 
 
 def short_device_id(device_id=None):
@@ -399,36 +472,50 @@ def upload_encrypted_backup(worker_url, archive_path, pin, backup_dir=None, imag
                 pass
 
 
-def check_cloud_backup(worker_url):
-    """
-    0H Step 1: Sends X-Device-ID to Cloudflare Worker /check to detect saved backup in R2.
-    """
-    base_url = _normalize_worker_url(worker_url)
-    dev_id = get_device_id()
-    short_id = short_device_id(dev_id)
-    if not base_url:
-        return {"ok": False, "found": False, "device_id": dev_id, "short_id": short_id, "error": "Empty Cloudflare Worker URL"}
+def _check_single_device_id(base_url, dev_id):
     headers = {
         "User-Agent": "mizou1984backup/%s" % PLUGIN_VERSION,
         "X-Device-ID": dev_id,
     }
     check_url = "%s/check" % base_url
+    curl_bin = _find_curl()
+    if curl_bin:
+        ok, http_code, body = _curl_get_text(curl_bin, check_url, headers, timeout_sec=30)
+        if http_code == 404:
+            return {"ok": True, "found": False, "device_id": dev_id, "short_id": short_device_id(dev_id)}
+        if not ok:
+            return {"ok": False, "found": False, "device_id": dev_id, "short_id": short_device_id(dev_id), "error": body or ("HTTP %d" % http_code)}
+        info = json.loads(body)
+    else:
+        req = Request(check_url, headers=headers)
+        ctx = _ssl_context()
+        resp = urlopen(req, timeout=30, context=ctx) if ctx else urlopen(req, timeout=30)
+        info = json.loads(resp.read().decode("utf-8", "ignore"))
+    info["device_id"] = dev_id
+    info["short_id"] = short_device_id(dev_id)
+    return info
+
+
+def check_cloud_backup(worker_url):
+    """
+    0H Step 1: Checks permanent hardware X-Device-ID first, then automatically
+    checks legacy v1.0-v1.4.1 ID if not found (seamless migration after image flash).
+    """
+    base_url = _normalize_worker_url(worker_url)
+    dev_id = get_device_id()
+    short_id = short_device_id(dev_id)
+    if not base_url:
+        return {"ok": False, "found": False, "device_id": dev_id, "short_id": short_id, "error": "Cloud service unavailable"}
     try:
-        curl_bin = _find_curl()
-        if curl_bin:
-            ok, http_code, body = _curl_get_text(curl_bin, check_url, headers, timeout_sec=30)
-            if http_code == 404:
-                return {"ok": True, "found": False, "device_id": dev_id, "short_id": short_id}
-            if not ok:
-                return {"ok": False, "found": False, "device_id": dev_id, "short_id": short_id, "error": body or ("HTTP %d" % http_code)}
-            info = json.loads(body)
-        else:
-            req = Request(check_url, headers=headers)
-            ctx = _ssl_context()
-            resp = urlopen(req, timeout=30, context=ctx) if ctx else urlopen(req, timeout=30)
-            info = json.loads(resp.read().decode("utf-8", "ignore"))
-        info["device_id"] = dev_id
-        info["short_id"] = short_id
+        info = _check_single_device_id(base_url, dev_id)
+        if info.get("ok") and info.get("found"):
+            return info
+        legacy_id = get_legacy_device_id()
+        if legacy_id and legacy_id != dev_id:
+            legacy_info = _check_single_device_id(base_url, legacy_id)
+            if legacy_info.get("ok") and legacy_info.get("found"):
+                legacy_info["legacy_match"] = True
+                return legacy_info
         return info
     except HTTPError as herr:
         if herr.code == 404:
@@ -440,7 +527,7 @@ def check_cloud_backup(worker_url):
 
 def restore_from_cloud(worker_url, pin, backup_dir=None, protect_hardware=False, archive_meta=None):
     """
-    0H Step 2: Downloads backups/{device_id}/latest.enc from Cloudflare Worker
+    0H Step 2: Downloads encrypted backup from Cloud Vault
     via curl (300s timeout, urllib fallback), decrypts locally with OpenSSL + PIN,
     and invokes instant_restore.
     """
@@ -448,9 +535,9 @@ def restore_from_cloud(worker_url, pin, backup_dir=None, protect_hardware=False,
     init_operation_log(target_dir, "CLOUD VAULT 0H RESTORE")
     base_url = _normalize_worker_url(worker_url)
     if not base_url:
-        append_log(target_dir, "ERROR: Empty Cloudflare Worker URL")
-        return {"ok": False, "error": "Empty Cloudflare Worker URL"}
-    dev_id = get_device_id()
+        append_log(target_dir, "ERROR: Cloud service unavailable")
+        return {"ok": False, "error": "Cloud service unavailable"}
+    dev_id = (archive_meta or {}).get("device_id") or get_device_id()
     fmt = (archive_meta or {}).get("format", "tar.gz")
     ext = "zip" if str(fmt).lower() == "zip" else "tar.gz"
 

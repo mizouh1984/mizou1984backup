@@ -18,8 +18,8 @@ def sync_with_e2store(backup_dir=None):
     Never stores or distributes GitHub personal access tokens.
     """
     target_dir = resolve_backup_dir(backup_dir)
-    repo = config.plugins.mizou1984backup.e2store_repo.value.strip() or "mizouh1984/E2Store"
-    worker_url = _normalize_worker_url(config.plugins.mizou1984backup.cloud_worker_url.value)
+    repo = E2STORE_DEFAULT_REPO
+    worker_url = _normalize_worker_url(CLOUD_WORKER_URL)
 
     jsdelivr_url = "https://cdn.jsdelivr.net/gh/%s@%s/e2store_backups.json" % (repo, GITHUB_BRANCH)
     github_raw_url = "https://raw.githubusercontent.com/%s/%s/e2store_backups.json" % (repo, GITHUB_BRANCH)
@@ -50,12 +50,9 @@ def sync_with_e2store(backup_dir=None):
     with io.open(local_manifest, "w", encoding="utf-8") as mf:
         mf.write(json.dumps(catalog, indent=2))
 
-    status_msg = "E2Store Manifest Ready (%s) | Cloud Vault: %s" % (short_device_id(dev_id), worker_url)
+    status_msg = "E2Store Manifest Ready (%s)" % short_device_id(dev_id)
     append_log(target_dir, "E2Store Sync: %s" % status_msg)
     return {
         "ok": True,
-        "jsdelivr_url": jsdelivr_url,
-        "github_raw_url": github_raw_url,
-        "cloud_worker_url": worker_url,
         "status": status_msg,
     }

@@ -3,7 +3,7 @@ from __future__ import print_function
 from Components.config import config, ConfigSubsection, ConfigText, ConfigYesNo, ConfigSelection
 
 PLUGIN_NAME = "mizou1984backup"
-PLUGIN_VERSION = "1.4.1"
+PLUGIN_VERSION = "1.4.2"
 GITHUB_USER = "mizouh1984"
 GITHUB_REPO = "mizou1984backup"
 GITHUB_BRANCH = "main"
@@ -52,3 +52,11 @@ config.plugins.mizou1984backup.use_jsdelivr_cdn = ConfigYesNo(default=True)
 config.plugins.mizou1984backup.backup_plugins_ext = ConfigYesNo(default=True)
 config.plugins.mizou1984backup.backup_skins = ConfigYesNo(default=True)
 config.plugins.mizou1984backup.backup_softcams_full = ConfigYesNo(default=True)
+config.plugins.mizou1984backup.skin_mode = ConfigSelection(
+    default="auto",
+    choices=[
+        ("auto", "Auto (Screen Detection)"),
+        ("fhd", "Full-HD (1920x1080)"),
+        ("wqhd", "WQHD (2560x1440 / 4K)"),
+    ],
+)

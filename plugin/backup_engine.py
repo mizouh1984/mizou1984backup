@@ -252,14 +252,18 @@ def smart_save(
     init_operation_log(target_dir, "SMART SAVE v%s (%s)" % (PLUGIN_VERSION, compression_format))
 
     from .scanner import discover_installed_plugins, discover_installed_skins
-    selected_plugins = [p["name"] for p in discover_installed_plugins() if p.get("selected")] if include_plugins else []
-    selected_skins = [s["name"] for s in discover_installed_skins() if s.get("selected")] if include_skins else []
+    all_plugins = discover_installed_plugins(compute_sizes=False) if include_plugins else []
+    all_skins = discover_installed_skins(compute_sizes=False) if include_skins else []
+    selected_plugins = [p["name"] for p in all_plugins if p.get("selected")]
+    selected_skins = [s["name"] for s in all_skins if s.get("selected")]
 
     discovered = scan_system(
         include_channels=include_channels,
         include_plugins=include_plugins,
         include_skins=include_skins,
         include_softcams=include_softcams,
+        pre_plugins=all_plugins,
+        pre_skins=all_skins,
     )
     softcam_items = [d["path"] for d in discovered if d.get("category") == "softcam"]
     summary = summarize_scan(discovered)
@@ -325,7 +329,7 @@ def smart_save(
         }
         manifest_path = os.path.join(stage_dir, "manifest.json")
         with io.open(manifest_path, "w", encoding="utf-8") as mf:
-            mf.write(json.dumps(manifest, indent=2))
+            mf.write(json.dumps(manifest, separators=(",", ":")))
 
         excluded_dir_names = set([
             "__pycache__", ".git", "cache", ".cache", "caches",
@@ -362,7 +366,8 @@ def smart_save(
                     if os.path.isfile(fpath):
                         zf.write(fpath, "fs/" + fpath.lstrip("/"))
         else:
-            with tarfile.open(archive_path, "w:gz", dereference=True) as tar:
+            # compresslevel=4 is dramatically faster on Enigma2 MIPS/ARM CPUs vs Python default 9
+            with tarfile.open(archive_path, "w:gz", compresslevel=4, dereference=True) as tar:
                 tar.add(manifest_path, arcname="meta/manifest.json")
                 tar.add(settings_all_cfg, arcname="meta/settings_all.cfg")
                 tar.add(settings_cfg, arcname="meta/settings_plugins_only.cfg")
@@ -384,7 +389,18 @@ def smart_save(
 
         compressed_bytes = os.path.getsize(archive_path)
         ratio_pct = round(max(0.0, 100.0 - (compressed_bytes * 100.0 / max(1, raw_bytes))), 1)
-        shutil.copy2(archive_path, latest_link)
+        # Avoid doubling 30-50MB disk writes: prefer hardlink -> symlink -> copy2
+        try:
+            if os.path.lexists(latest_link):
+                os.remove(latest_link)
+            os.link(archive_path, latest_link)
+        except Exception:
+            try:
+                if os.path.lexists(latest_link):
+                    os.remove(latest_link)
+                os.symlink(os.path.basename(archive_path), latest_link)
+            except Exception:
+                shutil.copy2(archive_path, latest_link)
         elapsed = round(time.time() - start_ts, 2)
 
         raw_kb = max(1, raw_bytes // 1024)

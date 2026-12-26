@@ -1,9 +1,8 @@
 {
-  "name": "mizou1984backup",
-  "version": "1.4.1",
-  "tag": "v1.4.1",
-  "ipk_url": "https://github.com/mizouh1984/mizou1984backup/releases/download/v1.4.1/enigma2-plugin-extensions-mizou1984backup_1.4.1_all.ipk",
-  "deb_url": "https://github.com/mizouh1984/mizou1984backup/releases/download/v1.4.1/enigma2-plugin-extensions-mizou1984backup_1.4.1_all.deb",
-  "cdn_url": "https://cdn.jsdelivr.net/gh/mizouh1984/mizou1984backup@main/",
-  "raw_url": "https://raw.githubusercontent.com/mizouh1984/mizou1984backup/main/"
+  "plugin": "mizou1984backup",
+  "version": "1.4.2",
+  "changelog": "mizou1984backup v1.4.2 — Permanent Hardware Device ID (survives fresh image flash), Cleaner Menus (removed raw Cloudflare/Repo URLs), Full-HD/WQHD Switch Button in Main Menu, Faster scandir & tar.gz level-4 Engine",
+  "ipk_url": "https://github.com/mizouh1984/mizou1984backup/releases/latest/download/enigma2-plugin-extensions-mizou1984backup_1.4.2_all.ipk",
+  "cdn_version_url": "https://cdn.jsdelivr.net/gh/mizouh1984/mizou1984backup@main/version.json",
+  "install_sh_url": "https://raw.githubusercontent.com/mizouh1984/mizou1984backup/main/install.sh"
 }
